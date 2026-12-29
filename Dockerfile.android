@@ -1,0 +1,35 @@
+# 앱 빌드 환경. NDK와 CMake가 x86_64 Linux용만 배포되므로 linux/amd64로 빌드한다.
+FROM eclipse-temurin:17.0.21.1_2-jdk-noble@sha256:e1023fefc4dc08fe5d48911edd23a43534c131cd06565857761a6485c59066c4
+
+ARG CMDLINE_TOOLS_VERSION=12700392
+ARG CMDLINE_TOOLS_SHA1=da3424ea38b72d85258174a76aa286b7d4e0b700
+ARG ANDROID_PLATFORM=android-36
+ARG BUILD_TOOLS_VERSION=36.0.0
+ARG NDK_VERSION=28.2.13676358
+ARG CMAKE_VERSION=3.22.1
+
+ENV ANDROID_HOME=/opt/android-sdk
+ENV GRADLE_USER_HOME=/opt/gradle-home
+ENV PATH=$PATH:$ANDROID_HOME/cmdline-tools/latest/bin
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl unzip git \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN curl -fsSL -o /tmp/tools.zip \
+        "https://dl.google.com/android/repository/commandlinetools-linux-${CMDLINE_TOOLS_VERSION}_latest.zip" \
+    && echo "${CMDLINE_TOOLS_SHA1}  /tmp/tools.zip" | sha1sum -c - \
+    && mkdir -p "$ANDROID_HOME/cmdline-tools" \
+    && unzip -q /tmp/tools.zip -d "$ANDROID_HOME/cmdline-tools" \
+    && mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest" \
+    && rm /tmp/tools.zip
+
+# Android SDK 라이선스(https://developer.android.com/studio/terms)에 동의하고 설치한다.
+RUN yes | sdkmanager --install \
+        "platforms;${ANDROID_PLATFORM}" \
+        "build-tools;${BUILD_TOOLS_VERSION}" \
+        "ndk;${NDK_VERSION}" \
+        "cmake;${CMAKE_VERSION}" > /dev/null
+
+WORKDIR /workspace
+CMD ["./gradlew", "--no-daemon", "assembleDebug"]
