@@ -59,7 +59,8 @@ android {
 
         // NDK 설정
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            // webrtc-custom.aar에 x86 라이브러리가 없으므로 x86은 넣지 않는다.
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
     }
     
