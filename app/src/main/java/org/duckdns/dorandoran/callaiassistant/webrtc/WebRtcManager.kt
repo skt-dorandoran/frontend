@@ -200,6 +200,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         remoteAudioSink = null
         remoteSttWsClient?.disconnect()
         remoteSttWsClient = null
+        org.duckdns.dorandoran.callaiassistant.util.ApiClient.auth.onCallEnded()
         remoteSttHpPrevIn = 0f
         remoteSttHpPrevOut = 0f
         remoteSttAgcGain = 1f
