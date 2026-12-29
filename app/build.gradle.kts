@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "org.duckdns.dorandoran.callaiassistant"
     compileSdk = 36
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "org.duckdns.dorandoran.callaiassistant"
@@ -69,14 +70,9 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
-        // implementation(libs.webrtc.android) // webrtc-custom.aar만 사용
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
-    implementation(platform("androidx.compose:compose-bom:2023.10.01"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.material3:material3") // Material3 필수
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    
+
     // sherpa-onnx TTS (Espeak)
     implementation(files("libs/sherpa-onnx-1.12.24.aar"))
     implementation(files("libs/webrtc-custom.aar"))
