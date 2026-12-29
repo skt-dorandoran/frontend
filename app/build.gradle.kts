@@ -36,7 +36,11 @@ if (missingConfigKeys.isNotEmpty()) {
 
 android {
     namespace = "org.duckdns.dorandoran.callaiassistant"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
