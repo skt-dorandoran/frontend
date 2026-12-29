@@ -4,10 +4,10 @@ import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.ConversationHistoryItem
+import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,7 +35,7 @@ object AiSuggestionApi {
         onPartialResponses: ((String?, String?) -> Unit)? = null
     ): AiSuggestionResponse? = withContext(Dispatchers.IO) {
         try {
-            val client = OkHttpClient()
+            val client = ApiClient.backend
             val historyJson = JSONArray().apply {
                 conversationHistory.forEach { item ->
                     put(

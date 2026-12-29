@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.imePadding
 import androidx.navigation.NavController
+import org.duckdns.dorandoran.callaiassistant.ui.components.AiNoticeBanner
+import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.R
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
 import org.duckdns.dorandoran.callaiassistant.tts.TtsManager
@@ -105,6 +107,7 @@ fun CallTypingScreen(
     var isSendingAiSuggestion by remember { mutableStateOf(false) }
     var isInlineKeypadVisible by remember { mutableStateOf(false) }
     var isBackNavigationInProgress by remember { mutableStateOf(false) }
+    val aiNotice by ApiClient.auth.notice.collectAsState()
     val voiceId = remember { VoiceCloneStore.getVoiceId(context) }
     val isVoiceCloneEnabled = remember { SettingsStore.isVoiceCloneEnabled(context) }
     val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_DTMF, 80) }
@@ -318,6 +321,14 @@ fun CallTypingScreen(
                 containerColor = Color(0xFFFFFFFF)
             )
         )
+
+        aiNotice?.let {
+            AiNoticeBanner(
+                notice = it,
+                textScale = textScale,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
+            )
+        }
 
         // 메시지 영역 (스크롤 가능)
         Box(

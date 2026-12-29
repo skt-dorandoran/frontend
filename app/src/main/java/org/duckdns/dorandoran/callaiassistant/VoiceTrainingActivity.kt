@@ -71,7 +71,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
+import org.duckdns.dorandoran.callaiassistant.auth.AiNotice
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
+import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import androidx.compose.ui.platform.LocalContext
 import java.io.File
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceRecorder
@@ -100,6 +102,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
     // 학습 상태 관리 변수 추가
     var isTrainingStarted by remember { mutableStateOf(false) }
     var trainingStep by remember { mutableStateOf(0) }
+    var trainingError by remember { mutableStateOf<String?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     val voiceIdFlow = remember { MutableStateFlow(org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore.getVoiceId(context)) }
     val voiceIdState by voiceIdFlow.collectAsState()
@@ -416,6 +419,11 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                     android.media.MediaMetadataRetriever().apply { setDataSource(mergedFile.absolutePath) }.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 20000L
                                 } catch (_: Exception) { 20000L }
                                 val uuid = java.util.UUID.randomUUID().toString()
+                                // 학습할 수 없는 상태에서 기존 모델부터 지우지 않는다.
+                                if (ApiClient.auth.currentToken() == null) {
+                                    trainingError = "설정 > 접속 코드에서 코드를 등록한 뒤\n다시 학습해 주세요."
+                                    return@launch
+                                }
                                 // 기존 voiceId가 있으면 삭제 API 호출
                                 val currentVoiceId = voiceIdState?.takeIf { it.isNotBlank() }
                                 if (currentVoiceId != null) {
@@ -433,6 +441,13 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                     org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore.setVoiceId(context, voiceId)
                                     voiceIdFlow.value = voiceId
                                     org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneNotification.showModelComplete(context)
+                                } else {
+                                    trainingError = when (ApiClient.auth.notice.value) {
+                                        AiNotice.CODE_REQUIRED, AiNotice.CODE_REJECTED ->
+                                            "설정 > 접속 코드에서 코드를 다시 입력한 뒤\n학습해 주세요."
+                                        AiNotice.RATE_LIMITED -> "사용 횟수를 넘었어요.\n잠시 후 다시 학습해 주세요."
+                                        else -> "서버에 등록하지 못했어요.\n잠시 후 다시 학습해 주세요."
+                                    }
                                 }
                             }
                         }
@@ -463,7 +478,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "목소리 등록이\n완료됐어요.",
+                                text = if (trainingError == null) "목소리 녹음이\n완료됐어요." else "목소리를\n등록하지 못했어요.",
                                 fontSize = 28.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = ComposeColor.White,
@@ -473,7 +488,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                         }
 
                         Text(
-                            text = "설정 화면에서 언제든\n다시 녹음하거나 끌 수 있어요.",
+                            text = trainingError ?: "등록이 끝나면 알림으로 알려드려요.\n설정 화면에서 언제든 다시 녹음하거나 끌 수 있어요.",
                             fontSize = 15.sp,
                             color = ComposeColor.Black,
                             textAlign = TextAlign.Center,

@@ -5,9 +5,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
+import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import org.json.JSONObject
 import java.io.File
@@ -25,7 +25,7 @@ object RemoteSttApi {
         if (NetworkUrlUtil.WHISPER_X_BASE_URL.isBlank()) return@withContext null
         try {
             Log.d(TAG, "recognize request start: size=${file.length()}")
-            val client = OkHttpClient.Builder()
+            val client = ApiClient.plain.newBuilder()
                 .connectTimeout(3, TimeUnit.SECONDS)
                 .readTimeout(6, TimeUnit.SECONDS)
                 .writeTimeout(6, TimeUnit.SECONDS)

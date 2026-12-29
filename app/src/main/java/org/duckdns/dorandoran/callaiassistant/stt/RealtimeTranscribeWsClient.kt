@@ -8,6 +8,10 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.ByteString
 import okio.ByteString.Companion.toByteString
+import org.duckdns.dorandoran.callaiassistant.auth.AiNotice
+import org.duckdns.dorandoran.callaiassistant.auth.AuthRepository
+import org.duckdns.dorandoran.callaiassistant.auth.AuthRequiredException
+import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -38,28 +42,36 @@ class RealtimeTranscribeWsClient(
     private val onFinal: (RealtimeSttPayload) -> Unit = {},
     private val onSilenceDetected: (Double) -> Unit = {},
     private val onComprehension: (RealtimeComprehensionPayload) -> Unit = {},
-    private val onError: (String) -> Unit = {}
+    private val onError: (String) -> Unit = {},
+    private val baseUrl: String = NetworkUrlUtil.DORANDORAN_WSS_BASE_URL,
+    private val client: OkHttpClient = ApiClient.backend,
+    private val auth: AuthRepository = ApiClient.auth
 ) {
     companion object {
-        private const val WS_URL = "${NetworkUrlUtil.DORANDORAN_WSS_BASE_URL}/api/v1/speech/transcribe/ws"
+        private const val WS_PATH = "/api/v1/speech/transcribe/ws"
         private const val TARGET_SAMPLE_RATE = 16000
     }
 
-    private val client by lazy { OkHttpClient() }
     @Volatile
     private var ws: WebSocket? = null
     @Volatile
     private var connected: Boolean = false
     @Volatile
     private var hasLoggedAudioRequest: Boolean = false
+    @Volatile
+    private var closedByClient: Boolean = false
+    private var hasRetried: Boolean = false
 
+    @Synchronized
     fun connect() {
-        if (ws != null) return
-        if (NetworkUrlUtil.DORANDORAN_WSS_BASE_URL.isBlank()) {
+        if (ws != null || closedByClient) return
+        if (baseUrl.isBlank()) {
+            auth.report(AiNotice.CAPTION_UNAVAILABLE)
             onError("WS_BASE_URL is not configured")
             return
         }
-        val request = Request.Builder().url(WS_URL).build()
+        val token = auth.currentToken()
+        val request = Request.Builder().url(baseUrl + WS_PATH).build()
         ws = client.newWebSocket(
             request,
             object : WebSocketListener() {
@@ -90,6 +102,7 @@ class RealtimeTranscribeWsClient(
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                     connected = false
                     Log.d(tag, "STT WS closing: $code/$reason")
+                    if (!closedByClient) auth.report(AiNotice.CAPTION_UNAVAILABLE)
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -100,16 +113,30 @@ class RealtimeTranscribeWsClient(
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     connected = false
-                    ws = null
+                    synchronized(this@RealtimeTranscribeWsClient) { ws = null }
+                    if (closedByClient) return
                     val reason = t.message ?: "WebSocket failure"
-                    Log.e(tag, "STT WS failure: $reason", t)
+                    // 401은 AuthInterceptor가 처리한다. 토큰이 유효한데 거부됐으면 한 번만 다시 연결한다.
+                    if (response?.code == 403 && token != null && !hasRetried && auth.confirmToken(token)) {
+                        hasRetried = true
+                        connect()
+                        return
+                    }
+                    if (t !is AuthRequiredException) {
+                        auth.report(
+                            if (response?.code == 429) AiNotice.CAPTION_RATE_LIMITED else AiNotice.CAPTION_UNAVAILABLE
+                        )
+                    }
+                    Log.e(tag, "STT WS failure: $reason")
                     onError(reason)
                 }
             }
         )
     }
 
+    @Synchronized
     fun disconnect() {
+        closedByClient = true
         val finalizePayload = JSONObject().put("type", "finalize").toString()
         Log.d(tag, "Crisis/comprehension request finalize: $finalizePayload")
         ws?.send(finalizePayload)

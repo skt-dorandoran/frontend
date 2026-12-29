@@ -30,7 +30,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.duckdns.dorandoran.callaiassistant.auth.AuthState
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
+import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import kotlin.math.roundToInt
 import org.duckdns.dorandoran.callaiassistant.ui.components.FilledSwitch
 
@@ -42,6 +44,9 @@ class SettingsActivity : ComponentActivity() {
                 SettingsContent(
                     onOpenVoiceClone = {
                         startActivity(Intent(this, VoiceCloneSettingsActivity::class.java))
+                    },
+                    onOpenAccessCode = {
+                        startActivity(Intent(this, AccessCodeActivity::class.java))
                     },
                     onOpenMyPhoneNumber = {
                         startActivity(Intent(this, MyPhoneNumberActivity::class.java))
@@ -66,6 +71,7 @@ class SettingsActivity : ComponentActivity() {
 @Composable
 private fun SettingsContent(
     onOpenVoiceClone: () -> Unit,
+    onOpenAccessCode: () -> Unit,
     onOpenMyPhoneNumber: () -> Unit,
     onOpenOneClickReply: () -> Unit,
     onOpenPermissions: () -> Unit,
@@ -73,6 +79,7 @@ private fun SettingsContent(
     onBack: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val authState by ApiClient.auth.state.collectAsState()
     var textSizeStep by remember { mutableFloatStateOf(SettingsStore.getCallTextSizeStep(context).toFloat()) }
     var isSilenceInterventionTtsEnabled by remember {
         mutableStateOf(SettingsStore.isSilenceInterventionTtsEnabled(context))
@@ -269,6 +276,18 @@ private fun SettingsContent(
                 SettingsDivider()
 
                 // --- Menu Items ---
+                SettingsMenuRow(
+                    title = "접속 코드",
+                    description = when (authState) {
+                        AuthState.REGISTERED -> "등록됨. 다시 등록하면 음성 클론을 새로 학습해야 해요"
+                        AuthState.UNREGISTERED -> "등록하면 자막과 AI 기능을 쓸 수 있어요"
+                        AuthState.REJECTED -> "다시 입력해야 자막과 AI 기능을 쓸 수 있어요"
+                    },
+                    titleFontSize = 15.sp,
+                    onClick = onOpenAccessCode
+                )
+                SettingsDivider()
+
                 SettingsMenuRow(
                     title = "음성 클론",
                     description = "미리 등록한 목소리로 통화 중 입력한 문장을 읽어드려요",
