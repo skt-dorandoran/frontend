@@ -21,6 +21,26 @@
 - **음성 클론**: 세 문장을 녹음하면 내 목소리로 말할 수 있습니다.
 - **전화 앱 기능**: 다이얼, 연락처 검색, 최근 기록을 제공하고 기본 전화 앱으로 설정할 수 있습니다.
 
+## 시연 영상
+
+카드 분실 신고 전화를 예로 든 [기능 시연 영상](https://www.youtube.com/watch?v=IDYq5XzOaw8)입니다. (2분 55초)
+
+| 자막과 AI 추천 답변 | 텍스트 통화와 침묵 안내 | AI 보정 |
+| :---: | :---: | :---: |
+| <img src="https://raw.githubusercontent.com/skt-dorandoran/.github/main/profile/assets/recommended-reply.gif" width="240" alt="상대방의 말이 자막으로 표시되고, 새로 받은 추천 답변 두 개 중 하나를 누르는 화면"> | <img src="https://raw.githubusercontent.com/skt-dorandoran/.github/main/profile/assets/text-call.gif" width="240" alt="글을 입력하는 동안 잠시만요가 먼저 전달되고, 이어서 입력한 문장을 보내는 화면"> | <img src="https://raw.githubusercontent.com/skt-dorandoran/.github/main/profile/assets/ai-correction.gif" width="240" alt="상대방이 되묻자 AI 보정 모드로 바뀌고, 스차벅스로 인식된 말을 스타벅스로 보정해 보내는 화면"> |
+
+| 영상 위치 | 화면 | 사용 흐름 |
+| --- | --- | --- |
+| [0:04](https://www.youtube.com/watch?v=IDYq5XzOaw8&t=4s) | 설정 | 통화가 연결되면 상대방에게 들려줄 안내 멘트를 고릅니다. |
+| [0:15](https://www.youtube.com/watch?v=IDYq5XzOaw8&t=15s) | 음성 클론 | 안내 문장 세 개를 읽어 내 목소리를 등록합니다. |
+| [0:41](https://www.youtube.com/watch?v=IDYq5XzOaw8&t=41s) | 다이얼, 모드 선택 | 전화를 걸고 직접 말하기, AI 보정, 텍스트 통화 중에서 고릅니다. |
+| [0:56](https://www.youtube.com/watch?v=IDYq5XzOaw8&t=56s) | 숫자 키패드 | 자막으로 ARS 안내를 읽고 번호를 누릅니다. |
+| [1:12](https://www.youtube.com/watch?v=IDYq5XzOaw8&t=72s) | 직접 말하기 | 새로고침 버튼을 누르면 대화에 맞는 추천 답변 두 개가 나오고, 하나를 누르면 음성으로 전달됩니다. |
+| [1:36](https://www.youtube.com/watch?v=IDYq5XzOaw8&t=96s) | 텍스트 통화 | 글을 입력해 음성으로 전달합니다. 침묵이 3초 이상 이어지면 "잠시만요"를 먼저 전달합니다. |
+| [2:03](https://www.youtube.com/watch?v=IDYq5XzOaw8&t=123s) | AI 보정 | 자동 전환을 켜 두면 상대방이 두 번 되물을 때 이 모드로 바뀝니다. **보정 시작**을 누르고 바뀐 문장을 확인한 뒤 **보내기**를 누릅니다. |
+
+영상과 화면은 2026년 2월 버전이며, 움직이는 화면은 영상의 일부를 잘라 이어 붙인 것입니다. 영상에는 이후 추가된 접속 코드 등록이 나오지 않습니다. AI 보정 자동 전환은 기본으로 꺼져 있으며, 사용하려면 **설정 > 이해실패 AI 보정 자동 전환**을 켭니다. 현재 사용 순서는 [사용 방법](#사용-방법)을 참고하세요.
+
 ## 구성
 
 ```mermaid
