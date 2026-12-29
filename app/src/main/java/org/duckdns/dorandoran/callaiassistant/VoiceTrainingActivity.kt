@@ -37,7 +37,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Mic
@@ -279,7 +279,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
-                            imageVector = Icons.Default.ArrowForward,
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = null,
                             tint = ComposeColor.White,
                             modifier = Modifier.size(20.dp)
@@ -583,7 +583,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                         onClick = {
                                             // 녹음 시작
                                             val file = File(context.cacheDir, "voice_step${trainingStep}.m4a")
-                                            val rec = org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceRecorder(file)
+                                            val rec = org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceRecorder(context, file)
                                             rec.start()
                                             recorder.value = rec
                                             isRecording = true
@@ -674,7 +674,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                             // 기존 파일 삭제 및 녹음 재시작
                                             recordedFilePath?.let { File(it).delete() }
                                             val file = File(context.cacheDir, "voice_step${trainingStep}.m4a")
-                                            val rec = org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceRecorder(file)
+                                            val rec = org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceRecorder(context, file)
                                             rec.start()
                                             recorder.value = rec
                                             isRecording = true

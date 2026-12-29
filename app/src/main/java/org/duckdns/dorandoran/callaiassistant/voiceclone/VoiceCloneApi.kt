@@ -5,6 +5,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import org.json.JSONObject
 import java.io.File
@@ -56,7 +57,7 @@ object VoiceCloneApi {
             val client = OkHttpClient()
             val json = JSONObject()
             json.put("voiceId", voiceId)
-            val body = okhttp3.RequestBody.create("application/json".toMediaTypeOrNull(), json.toString())
+            val body = json.toString().toRequestBody("application/json".toMediaTypeOrNull())
             val request = Request.Builder()
                 .url("${NetworkUrlUtil.DORANDORAN_HTTPS_BASE_URL}/api/v1/voice/$voiceId")
                 .delete(body)

@@ -132,10 +132,6 @@ object SherpaOnnxTtsManager {
                     config = config
                 )
                 
-                if (ttsInstance == null) {
-                    throw Exception("OfflineTts creation failed")
-                }
-                
                 tts = ttsInstance
                 isInitialized = true
                 

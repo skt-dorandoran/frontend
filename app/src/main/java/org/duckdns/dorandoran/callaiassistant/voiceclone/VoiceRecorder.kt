@@ -1,13 +1,14 @@
 package org.duckdns.dorandoran.callaiassistant.voiceclone
 
+import android.content.Context
 import android.media.MediaRecorder
 import java.io.File
 
-class VoiceRecorder(private val outputFile: File) {
+class VoiceRecorder(private val context: Context, private val outputFile: File) {
     private var recorder: MediaRecorder? = null
 
     fun start() {
-        recorder = MediaRecorder().apply {
+        recorder = MediaRecorder(context).apply {
             setAudioSource(MediaRecorder.AudioSource.MIC)
             setOutputFormat(MediaRecorder.OutputFormat.DEFAULT)
             setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
