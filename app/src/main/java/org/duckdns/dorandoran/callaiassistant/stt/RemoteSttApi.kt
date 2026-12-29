@@ -24,7 +24,7 @@ object RemoteSttApi {
     suspend fun recognize(file: File): String? = withContext(Dispatchers.IO) {
         if (NetworkUrlUtil.WHISPER_X_BASE_URL.isBlank()) return@withContext null
         try {
-            Log.d(TAG, "recognize request start: url=${NetworkUrlUtil.WHISPER_X_BASE_URL}/transcribe, file=${file.absolutePath}, size=${file.length()}")
+            Log.d(TAG, "recognize request start: size=${file.length()}")
             val client = OkHttpClient.Builder()
                 .connectTimeout(3, TimeUnit.SECONDS)
                 .readTimeout(6, TimeUnit.SECONDS)
@@ -39,10 +39,7 @@ object RemoteSttApi {
                 .build()
             client.newCall(request).execute().use { response ->
                 val responseBody = response.body?.string().orEmpty()
-                Log.d(
-                    TAG,
-                    "recognize response: status=${response.code}, successful=${response.isSuccessful}, body=$responseBody"
-                )
+                Log.d(TAG, "recognize response: status=${response.code}")
                 if (!response.isSuccessful) {
                     Log.w(TAG, "recognize failed: status=${response.code}")
                     return@withContext null

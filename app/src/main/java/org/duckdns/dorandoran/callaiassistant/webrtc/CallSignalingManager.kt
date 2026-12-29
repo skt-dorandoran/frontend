@@ -194,7 +194,7 @@ class CallSignalingManager(private val context: Context) {
                         val myNumber = normalizeNumber(SettingsStore.getMyPhoneNumber(context))
                         val targetNumber = normalizeNumber(calleeNumber)
                         if (myNumber.isNotBlank() && targetNumber.isNotBlank() && myNumber != targetNumber) {
-                            Log.d(TAG, "Incoming ignored (callee mismatch): target=$targetNumber, mine=$myNumber")
+                            Log.d(TAG, "Incoming ignored (callee mismatch)")
                             return
                         }
                     }
@@ -354,7 +354,6 @@ class CallSignalingManager(private val context: Context) {
             put("callerNumber", callerNumber)
             put("calleeNumber", normalizeNumber(calleeNumber))
         }.toString()
-        Log.d(TAG, "WS -> call: $callMsg")
         ws.send(callMsg)
         Log.d(TAG, "Call initiated via signaling socket - callId=$newCallId")
         return newCallId

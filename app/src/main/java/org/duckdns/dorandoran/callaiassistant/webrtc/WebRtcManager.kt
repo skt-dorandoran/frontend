@@ -1187,9 +1187,8 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                     scope.launch { onRemoteDisconnected?.invoke() }
                     hangup(sendSignal = false)
                 }
-                // 서버가 예기치 않은 타입을 보낼 수 있으므로 로그에 전체 페이로드 출력
                 else -> {
-                    log("Unhandled signaling type: $type - payload: $text")
+                    log("Unhandled signaling type: $type")
                 }
             }
         } catch (e: Exception) {
@@ -1302,11 +1301,13 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                 hangupSent = true
                 log("WS -> hangup sent")
                 // 웹소켓 닫기를 지연시켜 서버로 메시지가 전달될 시간을 확보
+                // (그 사이 새 통화가 시작되어도 새 소켓은 닫지 않도록 현재 소켓을 잡아 둔다)
+                val closingSocket = webSocket
                 scope.launch {
                     try {
                         kotlinx.coroutines.delay(500)
-                        try { webSocket?.close(1000, "hangup") } catch (_: Throwable) {}
-                        webSocket = null
+                        try { closingSocket?.close(1000, "hangup") } catch (_: Throwable) {}
+                        if (webSocket === closingSocket) webSocket = null
                         log("WebSocket closed after delay")
                     } catch (_: Throwable) {}
                 }

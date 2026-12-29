@@ -181,7 +181,7 @@ object SherpaOnnxTtsManager {
         
         scope.launch {
             try {
-                Log.d(TAG, "Generating speech for: $text")
+                Log.d(TAG, "Generating speech: length=${text.length}")
                 
                 // sherpa-onnx로 PCM 샘플 생성
                 val audio = tts!!.generate(

@@ -747,8 +747,6 @@ private fun InCallContent(onFinish: () -> Unit) {
         onSpeakText = if (ttsReady) {
             if (isVoiceCloneEnabled && !voiceId.isNullOrBlank()) {
                 { text: String ->
-                    android.util.Log.d("VoiceCloneTTS", "ttsReady: $ttsReady, isVoiceCloneEnabled: $isVoiceCloneEnabled, voiceId: $voiceId")
-                    android.util.Log.d("VoiceCloneTTS", "==> voiceCloneTTS 분기 진입, text: $text")
                     val callIdStr = call.details?.let { it.javaClass.getMethod("getCallId").invoke(it)?.toString() } ?: "call_${System.currentTimeMillis()}"
                     val contextSafe = context.applicationContext
                     coroutineScope.launch {
@@ -760,10 +758,10 @@ private fun InCallContent(onFinish: () -> Unit) {
                             context = contextSafe
                         ).let { wavFile ->
                             if (wavFile != null && wavFile.exists()) {
-                                android.util.Log.d("VoiceCloneTTS", "음성 클론 TTS 합성 및 재생 성공: ${wavFile.absolutePath}")
+                                android.util.Log.d("VoiceCloneTTS", "음성 클론 TTS 합성 성공")
                                 SherpaOnnxTtsManager.playWavFile(wavFile, audioManager)
                             } else {
-                                android.util.Log.w("VoiceCloneTTS", "음성 클론 TTS 합성 실패, 내장 TTS로 대체: $text")
+                                android.util.Log.w("VoiceCloneTTS", "음성 클론 TTS 합성 실패, 내장 TTS로 대체")
                                 SherpaOnnxTtsManager.speak(text, audioManager)
                             }
                         }
@@ -771,8 +769,6 @@ private fun InCallContent(onFinish: () -> Unit) {
                 }
             } else {
                 { text: String ->
-                    android.util.Log.d("VoiceCloneTTS", "ttsReady: $ttsReady, isVoiceCloneEnabled: $isVoiceCloneEnabled, voiceId: $voiceId")
-                    android.util.Log.d("VoiceCloneTTS", "==> SherpaOnnxTtsManager(내장 TTS) 분기 진입, text: $text")
                     SherpaOnnxTtsManager.speak(text, audioManager)
                 }
             }

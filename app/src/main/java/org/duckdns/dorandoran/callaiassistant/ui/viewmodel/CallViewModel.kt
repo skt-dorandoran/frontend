@@ -285,10 +285,10 @@ class CallViewModel : ViewModel() {
                 if (top2.size >= 2) {
                     _aiSuggestionTop1.value = top2[0]
                     _aiSuggestionTop2.value = top2[1]
-                    Log.d(TAG, "AI suggestions updated: top1='${top2[0]}', top2='${top2[1]}'")
+                    Log.d(TAG, "AI suggestions updated: count=2")
                 } else if (top2.size == 1) {
                     _aiSuggestionTop1.value = top2[0]
-                    Log.d(TAG, "AI suggestion updated: top1='${top2[0]}'")
+                    Log.d(TAG, "AI suggestions updated: count=1")
                 } else {
                     Log.w(TAG, "AI suggestions parse result empty; keeping previous suggestions")
                 }

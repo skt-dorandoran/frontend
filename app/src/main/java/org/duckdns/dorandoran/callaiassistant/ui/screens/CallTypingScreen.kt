@@ -166,7 +166,7 @@ fun CallTypingScreen(
                             wavFile = wavFile,
                             audioManager = audioManager,
                             onDone = {
-                                Log.d("CallTypingScreen", "VoiceClone TTS playback completed for: $textToSend")
+                                Log.d("CallTypingScreen", "VoiceClone TTS playback completed")
                                 markSendDone()
                             }
                         )
@@ -176,7 +176,7 @@ fun CallTypingScreen(
                             text = textToSend,
                             audioManager = audioManager,
                             onDone = {
-                                Log.d("CallTypingScreen", "Fallback TTS playback completed for: $textToSend")
+                                Log.d("CallTypingScreen", "Fallback TTS playback completed")
                                 markSendDone()
                             }
                         )
@@ -188,7 +188,7 @@ fun CallTypingScreen(
                     text = textToSend,
                     audioManager = audioManager,
                     onDone = {
-                        Log.d("CallTypingScreen", "TTS playback completed for: $textToSend")
+                        Log.d("CallTypingScreen", "TTS playback completed")
                         markSendDone()
                     }
                 )

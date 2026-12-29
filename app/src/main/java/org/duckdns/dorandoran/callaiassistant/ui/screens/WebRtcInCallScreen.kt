@@ -356,10 +356,7 @@ fun WebRtcInCallScreen(
         sourceType: String = "ai_response",
         onDone: () -> Unit
     ) {
-        android.util.Log.e("VoiceCloneTTS", "[WebRtcInCallScreen] tts 분기: isVoiceCloneEnabled=$isVoiceCloneEnabled, voiceId=$voiceId, text=$textToSend")
-
         if (isVoiceCloneEnabled && !voiceId.isNullOrBlank()) {
-            android.util.Log.d("VoiceCloneTTS", "[WebRtcInCallScreen] ==> voiceCloneTTS 분기 진입, text: $textToSend")
             val callIdStr = "call_${System.currentTimeMillis()}"
             val contextSafe = context.applicationContext
             val audioManagerSafe = audioManager
@@ -372,11 +369,11 @@ fun WebRtcInCallScreen(
                     context = contextSafe
                 )
                 if (wavFile != null && wavFile.exists()) {
-                    android.util.Log.d("VoiceCloneTTS", "[WebRtcInCallScreen] 음성 클론 TTS 합성 및 재생 성공: ${wavFile.absolutePath}")
+                    android.util.Log.d("VoiceCloneTTS", "[WebRtcInCallScreen] 음성 클론 TTS 합성 성공")
                     SherpaOnnxTtsManager.playWavFile(wavFile, audioManagerSafe)
                     onDone()
                 } else {
-                    android.util.Log.w("VoiceCloneTTS", "[WebRtcInCallScreen] 음성 클론 TTS 합성 실패, 내장 TTS로 대체: $textToSend")
+                    android.util.Log.w("VoiceCloneTTS", "[WebRtcInCallScreen] 음성 클론 TTS 합성 실패, 내장 TTS로 대체")
                     messageTts = TtsManager.initializeForCall(
                         context = contextSafe,
                         onReady = { tts ->
@@ -392,7 +389,6 @@ fun WebRtcInCallScreen(
                 }
             }
         } else {
-            android.util.Log.d("VoiceCloneTTS", "[WebRtcInCallScreen] ==> SherpaOnnxTtsManager(내장 TTS) 분기 진입, text: $textToSend")
             messageTts = TtsManager.initializeForCall(
                 context = context,
                 onReady = { tts ->
@@ -472,11 +468,8 @@ fun WebRtcInCallScreen(
             if (introPromptText.isNotBlank()) {
                 viewModel.sendMessage(introPromptText)
             }
-            // 안내멘트 TTS 분기 로그
-            android.util.Log.e("VoiceCloneTTS", "[WebRtcInCallScreen] 안내멘트 tts 분기: isVoiceCloneEnabled=$isVoiceCloneEnabled, voiceId=$voiceId, text=$introPromptText")
             if (isVoiceCloneEnabled && !voiceId.isNullOrBlank()) {
                 // 음성 클론 TTS 분기
-                android.util.Log.d("VoiceCloneTTS", "[WebRtcInCallScreen] ==> 안내멘트 voiceCloneTTS 분기 진입, text: $introPromptText")
                 val callIdStr = "call_${System.currentTimeMillis()}"
                 val contextSafe = context.applicationContext
                 val audioManagerSafe = audioManager
@@ -490,10 +483,10 @@ fun WebRtcInCallScreen(
                         context = contextSafe
                     )
                     if (wavFile != null && wavFile.exists()) {
-                        android.util.Log.d("VoiceCloneTTS", "[WebRtcInCallScreen] 안내멘트 음성 클론 TTS 합성 및 재생 성공: ${wavFile.absolutePath}")
+                        android.util.Log.d("VoiceCloneTTS", "[WebRtcInCallScreen] 안내멘트 음성 클론 TTS 합성 성공")
                         SherpaOnnxTtsManager.playWavFile(wavFile, audioManagerSafe)
                     } else {
-                        android.util.Log.w("VoiceCloneTTS", "[WebRtcInCallScreen] 안내멘트 음성 클론 TTS 합성 실패, 내장 TTS로 대체: $introPromptText")
+                        android.util.Log.w("VoiceCloneTTS", "[WebRtcInCallScreen] 안내멘트 음성 클론 TTS 합성 실패, 내장 TTS로 대체")
                         messageTts = TtsManager.initializeForCall(
                             context = contextSafe,
                             onReady = { tts ->
@@ -509,7 +502,6 @@ fun WebRtcInCallScreen(
                 }
             } else {
                 // 내장 TTS 분기
-                android.util.Log.d("VoiceCloneTTS", "[WebRtcInCallScreen] ==> 안내멘트 SherpaOnnxTtsManager(내장 TTS) 분기 진입, text: $introPromptText")
                 messageTts = TtsManager.initializeForCall(
                     context = context,
                     onReady = { tts ->
