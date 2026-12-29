@@ -417,7 +417,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                 } catch (_: Exception) { 20000L }
                                 val uuid = java.util.UUID.randomUUID().toString()
                                 // 기존 voiceId가 있으면 삭제 API 호출
-                                val currentVoiceId = voiceIdState as? String
+                                val currentVoiceId = voiceIdState?.takeIf { it.isNotBlank() }
                                 if (currentVoiceId != null) {
                                     withContext(Dispatchers.IO) {
                                         org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneApi.deleteVoiceClone(currentVoiceId)
@@ -428,7 +428,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                 val trainResp = withContext(Dispatchers.IO) {
                                     org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneApi.trainVoiceClone(uuid, mergedFile)
                                 }
-                                val voiceId = trainResp?.optString("voiceId")
+                                val voiceId = trainResp?.optString("voiceId")?.takeIf { it.isNotBlank() }
                                 if (voiceId != null) {
                                     org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore.setVoiceId(context, voiceId)
                                     voiceIdFlow.value = voiceId
@@ -618,8 +618,12 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                     IconButton(
                                         onClick = {
                                             // 녹음 완료
-                                            recorder.value?.stop()
-                                            recordedFilePath = File(context.cacheDir, "voice_step${trainingStep}.m4a").path
+                                            val saved = recorder.value?.stop() == true
+                                            recordedFilePath = if (saved) {
+                                                File(context.cacheDir, "voice_step${trainingStep}.m4a").path
+                                            } else {
+                                                null
+                                            }
                                             isRecording = false
                                         },
                                         modifier = Modifier

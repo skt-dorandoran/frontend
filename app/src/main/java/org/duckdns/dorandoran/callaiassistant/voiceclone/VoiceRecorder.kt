@@ -17,11 +17,18 @@ class VoiceRecorder(private val outputFile: File) {
         }
     }
 
-    fun stop() {
-        recorder?.apply {
-            stop()
-            release()
-        }
+    /** @return 녹음 파일이 정상으로 저장되면 true. 너무 짧게 녹음하면 stop()이 예외를 던진다. */
+    fun stop(): Boolean {
+        val current = recorder ?: return false
         recorder = null
+        return try {
+            current.stop()
+            true
+        } catch (_: RuntimeException) {
+            outputFile.delete()
+            false
+        } finally {
+            current.release()
+        }
     }
 }
