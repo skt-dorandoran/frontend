@@ -49,7 +49,7 @@ import org.duckdns.dorandoran.callaiassistant.CallAudioHelper
 import org.duckdns.dorandoran.callaiassistant.InCallManager
 import org.duckdns.dorandoran.callaiassistant.ui.screens.CallState
 import org.duckdns.dorandoran.callaiassistant.ui.screens.InCallScreen
-import org.duckdns.dorandoran.callaiassistant.ui.screens.WebRtcInCallScreen
+import org.duckdns.dorandoran.callaiassistant.ui.navigation.CallNavHost
 import org.duckdns.dorandoran.callaiassistant.webrtc.CallAudioManager
 import org.duckdns.dorandoran.callaiassistant.webrtc.CallSignalingManager
 import org.duckdns.dorandoran.callaiassistant.webrtc.WEBRTC_ROOM_ID
@@ -580,7 +580,6 @@ private fun WebRtcCallContent(
     var callDuration by remember { mutableLongStateOf(0L) }
     var remoteSttStarted by remember { mutableStateOf(false) }
     var localSttStarted by remember { mutableStateOf(false) }
-    var hasActiveConversationSession by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         manager.onRemoteDisconnected = { onRemoteDisconnected() }
@@ -610,19 +609,6 @@ private fun WebRtcCallContent(
         }
     }
 
-    LaunchedEffect(connectionState, phoneNumber) {
-        val callActive = connectionState != org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcConnectionState.DISCONNECTED
-        if (callActive && !hasActiveConversationSession) {
-            val normalizedNumber = phoneNumber.ifBlank { "unknown" }
-            val sessionKey = "$normalizedNumber-${System.currentTimeMillis()}"
-            callViewModel.startNewConversationSession(sessionKey)
-            hasActiveConversationSession = true
-        } else if (!callActive && hasActiveConversationSession) {
-            callViewModel.endConversationSession()
-            hasActiveConversationSession = false
-        }
-    }
-
     LaunchedEffect(connectionState) {
         if (connectionState == org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcConnectionState.IN_CALL) {
             while (true) {
@@ -644,15 +630,12 @@ private fun WebRtcCallContent(
                 manager.stopLocalStt()
                 localSttStarted = false
             }
-            if (hasActiveConversationSession) {
-                callViewModel.endConversationSession()
-                hasActiveConversationSession = false
-            }
         }
     }
 
     val logMessages by manager.logMessages.collectAsState()
-    WebRtcInCallScreen(
+    // 텍스트 통화 화면으로도 이동할 수 있도록 MainActivity의 통화 화면과 같은 구성을 쓴다.
+    CallNavHost(
         phoneNumber = phoneNumber,
         connectionState = connectionState,
         callDurationSeconds = callDuration,
@@ -667,7 +650,7 @@ private fun WebRtcCallContent(
             manager.setLocalAudioTransmissionEnabled(enabled)
         },
         onDirectModeProximityActiveChanged = onDirectModeProximityActiveChanged,
-        viewModel = callViewModel
+        callViewModel = callViewModel
     )
 }
 
