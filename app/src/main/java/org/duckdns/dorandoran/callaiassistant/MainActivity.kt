@@ -119,6 +119,16 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_AUTO_CALL = "extra_auto_call"
+        private const val INTERNAL_ENTRY_CLASS =
+            "org.duckdns.dorandoran.callaiassistant.InternalEntryActivity"
+
+        /** 자동 발신, 수신 전화 표시처럼 앱 내부에서만 허용하는 요청에 쓰는 인텐트. */
+        fun internalIntent(context: Context): Intent =
+            Intent().setClassName(context, INTERNAL_ENTRY_CLASS)
+
+        /** 외부에 공개된 MainActivity로 직접 들어온 인텐트면 false. */
+        private fun isInternal(intent: Intent?): Boolean =
+            intent?.component?.className == INTERNAL_ENTRY_CLASS
         private const val TAG = "MainActivity"
     }
 
@@ -213,7 +223,10 @@ class MainActivity : ComponentActivity() {
 
         val initialPhoneNumber = intent?.data?.takeIf { it.scheme == "tel" }
             ?.schemeSpecificPart?.orEmpty()?.filter { c -> c.isDigit() || c == '+' } ?: ""
-        val autoCall = intent?.getBooleanExtra(EXTRA_AUTO_CALL, false) ?: false
+        // 화면이 다시 만들어질 때는 같은 번호로 또 걸지 않는다.
+        val autoCall = savedInstanceState == null &&
+            isInternal(intent) &&
+            intent.getBooleanExtra(EXTRA_AUTO_CALL, false)
 
         handleIncomingCallIntent(intent)
 
@@ -448,7 +461,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingCallIntent(intent: Intent?) {
-        if (intent?.action == CallListeningService.ACTION_INCOMING_CALL) {
+        if (intent?.action == CallListeningService.ACTION_INCOMING_CALL && isInternal(intent)) {
             val callId = intent.getStringExtra(CallListeningService.EXTRA_CALL_ID) ?: return
             val roomId = intent.getStringExtra(CallListeningService.EXTRA_ROOM_ID)
                 ?: org.duckdns.dorandoran.callaiassistant.webrtc.WEBRTC_ROOM_ID

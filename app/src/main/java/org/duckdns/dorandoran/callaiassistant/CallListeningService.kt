@@ -151,7 +151,7 @@ class CallListeningService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         
-        val contentIntent = Intent(this, MainActivity::class.java).apply {
+        val contentIntent = MainActivity.internalIntent(this).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             action = ACTION_INCOMING_CALL
             putExtra(EXTRA_CALL_ID, callId)
