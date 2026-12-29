@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant.voiceclone
 
+import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
@@ -36,7 +37,7 @@ object AudioMergeUtil {
             if (audioTrackIndex == -1) throw IllegalArgumentException("No audio track in ${inputFile.name}")
             extractor.selectTrack(audioTrackIndex)
             if (fileIdx == 0) muxer.start()
-            val info = android.media.MediaCodec.BufferInfo()
+            val info = MediaCodec.BufferInfo()
             var firstSampleTimeUs: Long? = null
             var lastWrittenPresentationTimeUs: Long = 0L
             while (true) {
@@ -46,7 +47,11 @@ object AudioMergeUtil {
                 if (firstSampleTimeUs == null) firstSampleTimeUs = sampleTimeUs
                 info.offset = 0
                 info.size = sampleSize
-                info.flags = extractor.sampleFlags
+                info.flags = if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) {
+                    MediaCodec.BUFFER_FLAG_KEY_FRAME
+                } else {
+                    0
+                }
                 // 각 파일의 첫 sampleTime을 0으로 맞추고, 누적 offset 적용
                 info.presentationTimeUs = (sampleTimeUs - (firstSampleTimeUs ?: 0L)) + presentationTimeUsOffset
                 muxer.writeSampleData(totalAudioTrackIndex, java.nio.ByteBuffer.wrap(buffer, 0, sampleSize), info)

@@ -8,6 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -252,6 +253,7 @@ class SherpaOnnxSttManager(
         recognizer = null
     }
 
+    @SuppressLint("MissingPermission") // 권한이 없으면 예외를 잡고 null을 반환한다.
     private fun createBestEffortAudioRecord(
         sampleRate: Int,
         channelConfig: Int,

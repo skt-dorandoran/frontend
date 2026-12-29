@@ -61,9 +61,8 @@ class CallListeningService : Service() {
         }
         setupIncomingListener()
         (application as? CallApp)?.callSignalingManager?.startListening()
-        // START_STICKY: 시스템이 서비스를 강제 종료했을 때 자동 재시작
-        // START_REDELIVER_INTENT: 앱 강제 종료 후 재시작 시 intent 전달
-        return START_STICKY or START_REDELIVER_INTENT
+        // 시스템이 서비스를 강제 종료하면 마지막 intent와 함께 다시 시작한다.
+        return START_REDELIVER_INTENT
     }
 
     private fun stopIncomingNotification() {
@@ -134,10 +133,6 @@ class CallListeningService : Service() {
             addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION)
             addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            // API 27+: 잠금 화면 위에 표시
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                addFlags(0x00000800) // FLAG_ACTIVITY_SHOW_WHEN_LOCKED
-            }
             action = ACTION_INCOMING_CALL
             putExtra(EXTRA_CALL_ID, callId)
             putExtra(EXTRA_ROOM_ID, roomId)

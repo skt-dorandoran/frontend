@@ -1,11 +1,14 @@
 package org.duckdns.dorandoran.callaiassistant.voiceclone
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 
 object VoiceCloneNotification {
     private const val CHANNEL_ID = "voice_clone_channel"
@@ -13,6 +16,9 @@ object VoiceCloneNotification {
     private const val NOTIFICATION_ID = 1003 // 1001, 1002는 CallListeningService가 사용
 
     fun showModelComplete(context: Context) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
         createChannel(context)
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_info_details)
