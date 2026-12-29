@@ -55,6 +55,10 @@ class RealtimeTranscribeWsClient(
 
     fun connect() {
         if (ws != null) return
+        if (NetworkUrlUtil.DORANDORAN_WSS_BASE_URL.isBlank()) {
+            onError("WS_BASE_URL is not configured")
+            return
+        }
         val request = Request.Builder().url(WS_URL).build()
         ws = client.newWebSocket(
             request,

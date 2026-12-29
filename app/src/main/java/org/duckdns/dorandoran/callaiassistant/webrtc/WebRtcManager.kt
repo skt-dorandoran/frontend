@@ -23,6 +23,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
+import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import org.json.JSONObject
 import org.webrtc.AudioSink
 import org.webrtc.AudioSource
@@ -44,25 +45,18 @@ const val WEBRTC_ROOM_ID = "dorandoran-room"
 
 /**
  * WebRTC + coturn 시그널링 및 PeerConnection 관리
- * 참조: wss://wss.dorandoran.dev, STUN/TURN dorandoran.dev:3478
+ * 서버 주소와 TURN 계정은 빌드 설정(.env)에서 주입한다.
  */
 class WebRtcManager(private val context: Context, private val signalingManager: CallSignalingManager? = null) {
 
     companion object {
         private const val TAG = "WebRtcManager"
-        private const val SIGNALING_URL = "wss://wss.dorandoran.dev"
-
-        private val ICE_SERVERS = listOf(
-            PeerConnection.IceServer.builder("stun:dorandoran.dev:3478").createIceServer(),
-            PeerConnection.IceServer.builder("turn:dorandoran.dev:3478?transport=udp")
-                .setUsername("webrtc")
-                .setPassword("dorandoran2@")
-                .createIceServer(),
-            PeerConnection.IceServer.builder("turn:dorandoran.dev:3478?transport=tcp")
-                .setUsername("webrtc")
-                .setPassword("dorandoran2@")
+        private val ICE_SERVERS = IceServerConfig.fromBuildConfig().map { server ->
+            PeerConnection.IceServer.builder(server.url)
+                .setUsername(server.username)
+                .setPassword(server.password)
                 .createIceServer()
-        )
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -872,8 +866,13 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         updateCallId(callId)
         log("WS connecting ($role)...")
 
+        if (NetworkUrlUtil.SIGNALING_URL.isBlank()) {
+            log("SIGNALING_URL is not configured")
+            scope.launch { onRemoteDisconnected?.invoke() }
+            return
+        }
         val request = Request.Builder()
-            .url(SIGNALING_URL)
+            .url(NetworkUrlUtil.SIGNALING_URL)
             .build()
 
         val client = OkHttpClient.Builder()

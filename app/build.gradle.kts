@@ -3,6 +3,37 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// 환경별 설정 값을 환경 변수, .env, local.properties 순서로 찾는다. 항목 설명은 .env.example 참고.
+fun parseKeyValues(text: String): Map<String, String> = text.lineSequence()
+    .map { it.trim() }
+    .filter { it.isNotEmpty() && !it.startsWith("#") && '=' in it }
+    .associate { line ->
+        val value = line.substringAfter('=').trim()
+        val quoted = value.length >= 2 && value.first() == value.last() && value.first() in "\"'"
+        line.substringBefore('=').trim() to if (quoted) value.substring(1, value.length - 1) else value
+    }
+
+val localConfig: Map<String, String> = listOf("local.properties", ".env")
+    .map { name ->
+        val file = rootProject.layout.projectDirectory.file(name)
+        parseKeyValues(providers.fileContents(file).asText.getOrElse(""))
+    }
+    .fold(emptyMap()) { merged, values -> merged + values.filterValues { it.isNotEmpty() } }
+
+fun configValue(key: String): String =
+    providers.environmentVariable(key).orNull?.takeIf { it.isNotBlank() }
+        ?: localConfig[key].orEmpty()
+
+val requiredConfigKeys = listOf("API_BASE_URL", "WS_BASE_URL", "SIGNALING_URL")
+val optionalConfigKeys = listOf(
+    "WHISPER_X_BASE_URL", "STUN_URL", "TURN_URLS", "TURN_USERNAME", "TURN_PASSWORD"
+)
+val missingConfigKeys = requiredConfigKeys.filter { configValue(it).isBlank() }
+
+if (missingConfigKeys.isNotEmpty()) {
+    logger.warn("설정 값이 비어 있어 앱에서 서버에 연결할 수 없습니다: ${missingConfigKeys.joinToString()} (.env.example 참고)")
+}
+
 android {
     namespace = "org.duckdns.dorandoran.callaiassistant"
     compileSdk = 36
@@ -16,7 +47,12 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        
+
+        (requiredConfigKeys + optionalConfigKeys).forEach { key ->
+            val literal = configValue(key).replace("\\", "\\\\").replace("\"", "\\\"")
+            buildConfigField("String", key, "\"$literal\"")
+        }
+
         // NDK 설정
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
@@ -46,6 +82,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -76,4 +113,14 @@ dependencies {
     // sherpa-onnx TTS (Espeak)
     implementation(files("libs/sherpa-onnx-1.12.24.aar"))
     implementation(files("libs/webrtc-custom.aar"))
+}
+
+// 서버 주소가 빠진 배포용 APK가 만들어지지 않도록 막는다.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    val missing = missingConfigKeys
+    doFirst {
+        if (missing.isNotEmpty()) {
+            throw GradleException("release 빌드에 필요한 설정 값이 없습니다: ${missing.joinToString()} (.env.example 참고)")
+        }
+    }
 }
