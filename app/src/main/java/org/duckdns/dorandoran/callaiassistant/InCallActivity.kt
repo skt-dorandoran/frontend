@@ -80,17 +80,8 @@ class InCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 잠금 화면 위에 표시 및 화면 켜기 설정 (API별 호환 처리, 권한 필요 없음)
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true)
-            setTurnScreenOn(true)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
-            )
-        }
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
         // 추가: 화면 끄기 방지 (선택사항)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         
@@ -330,11 +321,7 @@ class InCallActivity : ComponentActivity() {
     }
 
     private fun startCallListeningService() {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            startForegroundService(Intent(this, CallListeningService::class.java))
-        } else {
-            startService(Intent(this, CallListeningService::class.java))
-        }
+        startForegroundService(Intent(this, CallListeningService::class.java))
     }
 
     private fun persistLatestCallNumber(number: String) {

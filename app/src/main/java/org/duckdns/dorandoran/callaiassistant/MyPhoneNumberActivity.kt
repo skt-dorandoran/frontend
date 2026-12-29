@@ -1,7 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant
 
 import android.Manifest
-import android.os.Build
 import android.os.Bundle
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyManager
@@ -242,30 +241,26 @@ private fun getDevicePhoneNumber(context: android.content.Context): String {
             return directNumber.filter { it.isDigit() }
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-            val subscriptionManager = context.getSystemService(android.content.Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                val modernNumber = subscriptionManager?.activeSubscriptionInfoList
-                    ?.asSequence()
-                    ?.mapNotNull { info ->
-                        subscriptionManager.getPhoneNumber(info.subscriptionId)
-                            ?.filter { it.isDigit() }
-                            ?.takeIf { it.isNotBlank() }
-                    }
-                    ?.firstOrNull()
-                    .orEmpty()
-                if (modernNumber.isNotBlank()) {
-                    return modernNumber
-                }
+        val subscriptionManager = context.getSystemService(android.content.Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
+        val modernNumber = subscriptionManager?.activeSubscriptionInfoList
+            ?.asSequence()
+            ?.mapNotNull { info ->
+                subscriptionManager.getPhoneNumber(info.subscriptionId)
+                    ?.filter { it.isDigit() }
+                    ?.takeIf { it.isNotBlank() }
             }
+            ?.firstOrNull()
+            .orEmpty()
+        if (modernNumber.isNotBlank()) {
+            return modernNumber
+        }
 
-            val subscriptionNumber = subscriptionManager?.activeSubscriptionInfoList
-                ?.firstOrNull { !it.number.isNullOrBlank() }
-                ?.number
-                .orEmpty()
-            if (subscriptionNumber.isNotBlank()) {
-                return subscriptionNumber.filter { it.isDigit() }
-            }
+        val subscriptionNumber = subscriptionManager?.activeSubscriptionInfoList
+            ?.firstOrNull { !it.number.isNullOrBlank() }
+            ?.number
+            .orEmpty()
+        if (subscriptionNumber.isNotBlank()) {
+            return subscriptionNumber.filter { it.isDigit() }
         }
 
         ""

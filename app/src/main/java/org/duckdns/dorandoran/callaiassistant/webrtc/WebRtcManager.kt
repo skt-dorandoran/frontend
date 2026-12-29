@@ -4,7 +4,6 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaRecorder
-import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -483,14 +482,9 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         var routeBluetooth = false
         var routeSpeaker = speakerphoneRouteHint
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val communicationDevice = audioManager.communicationDevice
-            routeBluetooth = communicationDevice?.let { it.isBluetoothCommunicationDevice() } ?: false
-            routeSpeaker = routeSpeaker || communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-        } else {
-            @Suppress("DEPRECATION")
-            routeSpeaker = routeSpeaker || audioManager.isSpeakerphoneOn
-        }
+        val communicationDevice = audioManager.communicationDevice
+        routeBluetooth = communicationDevice?.let { it.isBluetoothCommunicationDevice() } ?: false
+        routeSpeaker = routeSpeaker || communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
 
         @Suppress("DEPRECATION")
         routeSpeaker = routeSpeaker || audioManager.isSpeakerphoneOn

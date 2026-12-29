@@ -6,7 +6,6 @@ import android.media.AudioDeviceInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
-import android.os.Build
 import android.util.Log
 
 /**
@@ -154,28 +153,16 @@ class CallAudioManager(private val context: Context) {
     }
 
     private fun getCommunicationDevices(): List<AudioDeviceInfo> {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            audioManager.availableCommunicationDevices
-        } else {
-            emptyList()
-        }
+        return audioManager.availableCommunicationDevices
     }
 
     private fun setCommunicationDevice(device: AudioDeviceInfo, reason: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val changed = audioManager.setCommunicationDevice(device)
-            Log.d(TAG, "Route -> ${device.type} ($reason), changed=$changed")
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.isSpeakerphoneOn = device.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-            Log.d(TAG, "Route (legacy) -> ${device.type} ($reason)")
-        }
+        val changed = audioManager.setCommunicationDevice(device)
+        Log.d(TAG, "Route -> ${device.type} ($reason), changed=$changed")
     }
 
     private fun clearCommunicationDevice() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            audioManager.clearCommunicationDevice()
-        }
+        audioManager.clearCommunicationDevice()
     }
 
     private fun AudioDeviceInfo.isBluetoothCommunicationDevice(): Boolean {
@@ -185,44 +172,29 @@ class CallAudioManager(private val context: Context) {
     }
 
     private fun requestAudioFocus() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                .build()
-            // Ensure we supply a listener - required when using delayed focus or ducking behavior
-            if (audioFocusListener == null) {
-                audioFocusListener = AudioManager.OnAudioFocusChangeListener { /* no-op */ }
-            }
-            val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                .setAudioAttributes(attrs)
-                .setAcceptsDelayedFocusGain(true)
-                .setWillPauseWhenDucked(false)
-                .setOnAudioFocusChangeListener(audioFocusListener!!)
-                .build()
-            audioFocusRequest = request
-            val result = audioManager.requestAudioFocus(request)
-            Log.d(TAG, "Audio focus request result: $result")
-        } else {
-            @Suppress("DEPRECATION")
-            val result = audioManager.requestAudioFocus(
-                null,
-                AudioManager.STREAM_VOICE_CALL,
-                AudioManager.AUDIOFOCUS_GAIN
-            )
-            Log.d(TAG, "Audio focus request result (legacy): $result")
+        val attrs = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+        // Ensure we supply a listener - required when using delayed focus or ducking behavior
+        if (audioFocusListener == null) {
+            audioFocusListener = AudioManager.OnAudioFocusChangeListener { /* no-op */ }
         }
+        val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(attrs)
+            .setAcceptsDelayedFocusGain(true)
+            .setWillPauseWhenDucked(false)
+            .setOnAudioFocusChangeListener(audioFocusListener!!)
+            .build()
+        audioFocusRequest = request
+        val result = audioManager.requestAudioFocus(request)
+        Log.d(TAG, "Audio focus request result: $result")
     }
 
     private fun abandonAudioFocus() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest?.let {
-                audioManager.abandonAudioFocusRequest(it)
-                audioFocusRequest = null
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.abandonAudioFocus(null)
+        audioFocusRequest?.let {
+            audioManager.abandonAudioFocusRequest(it)
+            audioFocusRequest = null
         }
     }
 }

@@ -12,7 +12,6 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.media.AudioManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -138,17 +137,13 @@ class MainActivity : ComponentActivity() {
             add(Manifest.permission.READ_CALL_LOG)
             add(Manifest.permission.READ_CONTACTS)
             add(Manifest.permission.READ_PHONE_STATE)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                add(Manifest.permission.READ_PHONE_NUMBERS)
-            }
+            add(Manifest.permission.READ_PHONE_NUMBERS)
             add(Manifest.permission.RECORD_AUDIO)
         }.toTypedArray()
 
     private val optionalPermissions: Array<String>
         get() = buildList {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            }
+            add(Manifest.permission.POST_NOTIFICATIONS)
         }.toTypedArray()
 
     private val permissionLauncher = registerForActivityResult(
@@ -410,8 +405,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun ensureUnrestrictedBatteryUsage() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
-
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val lastPromptAt = prefs.getLong("battery_unrestricted_prompt_at", 0L)
@@ -453,11 +446,7 @@ class MainActivity : ComponentActivity() {
     }
 
     fun startCallListeningService() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(Intent(this, CallListeningService::class.java))
-        } else {
-            startService(Intent(this, CallListeningService::class.java))
-        }
+        startForegroundService(Intent(this, CallListeningService::class.java))
     }
 
     private fun handleIncomingCallIntent(intent: Intent?) {
@@ -1016,14 +1005,10 @@ private fun canReadDevicePhoneNumber(context: Context): Boolean {
         context,
         Manifest.permission.READ_PHONE_STATE
     ) == PackageManager.PERMISSION_GRANTED
-    val hasPhoneNumbers = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_PHONE_NUMBERS
-        ) == PackageManager.PERMISSION_GRANTED
-    } else {
-        false
-    }
+    val hasPhoneNumbers = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.READ_PHONE_NUMBERS
+    ) == PackageManager.PERMISSION_GRANTED
     val hasReadSms = ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.READ_SMS
@@ -1047,38 +1032,34 @@ private fun getDevicePhoneNumber(context: Context): String {
         return directNumber.filter { it.isDigit() }
     }
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-        val subscriptionManager = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val modernNumber = try {
-                subscriptionManager?.activeSubscriptionInfoList
-                    ?.asSequence()
-                    ?.mapNotNull { info ->
-                        subscriptionManager.getPhoneNumber(info.subscriptionId)
-                            ?.filter { it.isDigit() }
-                            ?.takeIf { it.isNotBlank() }
-                    }
-                    ?.firstOrNull()
-                    .orEmpty()
-            } catch (e: SecurityException) {
-                ""
+    val subscriptionManager = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
+    val modernNumber = try {
+        subscriptionManager?.activeSubscriptionInfoList
+            ?.asSequence()
+            ?.mapNotNull { info ->
+                subscriptionManager.getPhoneNumber(info.subscriptionId)
+                    ?.filter { it.isDigit() }
+                    ?.takeIf { it.isNotBlank() }
             }
-            if (modernNumber.isNotBlank()) {
-                return modernNumber
-            }
-        }
+            ?.firstOrNull()
+            .orEmpty()
+    } catch (e: SecurityException) {
+        ""
+    }
+    if (modernNumber.isNotBlank()) {
+        return modernNumber
+    }
 
-        val subscriptionNumber = try {
-            subscriptionManager?.activeSubscriptionInfoList
-                ?.firstOrNull { !it.number.isNullOrBlank() }
-                ?.number
-                .orEmpty()
-        } catch (e: SecurityException) {
-            ""
-        }
-        if (subscriptionNumber.isNotBlank()) {
-            return subscriptionNumber.filter { it.isDigit() }
-        }
+    val subscriptionNumber = try {
+        subscriptionManager?.activeSubscriptionInfoList
+            ?.firstOrNull { !it.number.isNullOrBlank() }
+            ?.number
+            .orEmpty()
+    } catch (e: SecurityException) {
+        ""
+    }
+    if (subscriptionNumber.isNotBlank()) {
+        return subscriptionNumber.filter { it.isDigit() }
     }
 
     return ""
