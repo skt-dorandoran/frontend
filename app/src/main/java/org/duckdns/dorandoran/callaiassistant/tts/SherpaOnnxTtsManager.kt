@@ -93,20 +93,12 @@ object SherpaOnnxTtsManager {
                 
                 if (!modelFile.exists()) {
                     Log.d(TAG, "Copying VITS model (60MB)...")
-                    context.assets.open("tts/ko_KO-kss_low.onnx").use { input ->
-                        FileOutputStream(modelFile).use { output ->
-                            input.copyTo(output)
-                        }
-                    }
+                    copyAssetFile(context, "tts/ko_KO-kss_low.onnx", modelFile)
                     Log.d(TAG, "Model copied: ${modelFile.absolutePath}")
                 }
                 
                 if (!tokensFile.exists()) {
-                    context.assets.open("tts/tokens.txt").use { input ->
-                        FileOutputStream(tokensFile).use { output ->
-                            input.copyTo(output)
-                        }
-                    }
+                    copyAssetFile(context, "tts/tokens.txt", tokensFile)
                     Log.d(TAG, "Tokens copied")
                 }
                 
@@ -449,6 +441,15 @@ object SherpaOnnxTtsManager {
             }
             (sum / channels) / Short.MAX_VALUE.toFloat()
         }
+    }
+
+    /** 복사가 중간에 끊겨도 깨진 파일이 남지 않도록 임시 파일에 쓴 뒤 이름을 바꾼다. */
+    private fun copyAssetFile(context: Context, assetPath: String, destFile: File) {
+        val tempFile = File(destFile.path + ".tmp")
+        context.assets.open(assetPath).use { input ->
+            FileOutputStream(tempFile).use { output -> input.copyTo(output) }
+        }
+        if (!tempFile.renameTo(destFile)) throw java.io.IOException("Failed to save ${destFile.name}")
     }
 
     /**

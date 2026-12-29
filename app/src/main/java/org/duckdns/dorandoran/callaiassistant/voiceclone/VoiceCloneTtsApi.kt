@@ -40,16 +40,16 @@ object VoiceCloneTtsApi {
                 .url("${NetworkUrlUtil.DORANDORAN_HTTPS_BASE_URL}/api/v1/ai/synthesize-response")
                 .post(body)
                 .build()
-            val response = client.newCall(request).execute()
-            Log.d(TAG, "VoiceClone TTS API 응답: ${response.code} ${response.message}")
-            if (!response.isSuccessful) {
-                Log.e(TAG, "VoiceClone TTS API 실패: ${response.code} ${response.message}")
-                return@withContext null
-            }
-            val wavBytes = response.body?.bytes() ?: return@withContext null
+            val wavBytes = client.newCall(request).execute().use { response ->
+                Log.d(TAG, "VoiceClone TTS API 응답: ${response.code} ${response.message}")
+                if (!response.isSuccessful) {
+                    Log.e(TAG, "VoiceClone TTS API 실패: ${response.code} ${response.message}")
+                    return@withContext null
+                }
+                response.body?.bytes()
+            } ?: return@withContext null
             val file = File.createTempFile("voice_clone_tts_", ".wav", context.cacheDir)
             FileOutputStream(file).use { it.write(wavBytes) }
-            Log.d(TAG, "VoiceClone TTS 저장: ${file.absolutePath}")
             file
         } catch (e: Exception) {
             Log.e(TAG, "VoiceClone TTS API 예외: ${e.message}", e)

@@ -58,7 +58,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -370,7 +372,7 @@ fun WebRtcInCallScreen(
                 )
                 if (wavFile != null && wavFile.exists()) {
                     android.util.Log.d("VoiceCloneTTS", "[WebRtcInCallScreen] 음성 클론 TTS 합성 성공")
-                    SherpaOnnxTtsManager.playWavFile(wavFile, audioManagerSafe)
+                    withContext(Dispatchers.IO) { SherpaOnnxTtsManager.playWavFile(wavFile, audioManagerSafe) }
                     onDone()
                 } else {
                     android.util.Log.w("VoiceCloneTTS", "[WebRtcInCallScreen] 음성 클론 TTS 합성 실패, 내장 TTS로 대체")
@@ -484,7 +486,7 @@ fun WebRtcInCallScreen(
                     )
                     if (wavFile != null && wavFile.exists()) {
                         android.util.Log.d("VoiceCloneTTS", "[WebRtcInCallScreen] 안내멘트 음성 클론 TTS 합성 성공")
-                        SherpaOnnxTtsManager.playWavFile(wavFile, audioManagerSafe)
+                        withContext(Dispatchers.IO) { SherpaOnnxTtsManager.playWavFile(wavFile, audioManagerSafe) }
                     } else {
                         android.util.Log.w("VoiceCloneTTS", "[WebRtcInCallScreen] 안내멘트 음성 클론 TTS 합성 실패, 내장 TTS로 대체")
                         messageTts = TtsManager.initializeForCall(
