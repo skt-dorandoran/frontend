@@ -110,6 +110,55 @@ JDK와 Android SDK를 설치하지 않고 빌드할 수 있습니다. Docker에 
 ./build-app-docker.sh testDebugUnitTest   # 원하는 Gradle 작업 실행
 ```
 
+## APK 자동 배포
+
+`develop` 브랜치에 코드가 올라가면 GitHub Actions가 단위 테스트와 빌드를 거쳐 [Releases](https://github.com/skt-dorandoran/frontend/releases)에 서명된 APK를 올립니다. 문서만 바뀌면 실행되지 않으며, Actions 화면에서 직접 실행할 수도 있습니다.
+
+처음 한 번 아래 설정이 필요합니다. 값이 빠지면 APK를 만들지 않고 필요한 이름을 알려 주며 실패합니다.
+
+### 1. 서명 키 만들기
+
+앱을 덮어써서 업데이트하려면 항상 같은 키로 서명해야 합니다. **키를 잃어버리면 기존 사용자는 앱을 지우고 다시 설치해야 하므로** 키스토어 파일과 비밀번호를 저장소 밖의 안전한 곳에 보관하세요.
+
+```sh
+keytool -genkeypair -v -storetype PKCS12 \
+  -keystore ~/tmate-release.keystore -alias tmate \
+  -keyalg RSA -keysize 4096 -validity 10000
+```
+
+### 2. GitHub에 값 등록
+
+[GitHub CLI](https://cli.github.com)로 로그인한 뒤 저장소 폴더에서 실행합니다. 값은 실행 후 묻는 창에 입력합니다. 웹에서는 **Settings > Secrets and variables > Actions**에서 등록합니다.
+
+```sh
+base64 < ~/tmate-release.keystore | tr -d '\n' | gh secret set RELEASE_KEYSTORE_BASE64
+gh secret set RELEASE_KEYSTORE_PASSWORD
+gh secret set RELEASE_KEY_ALIAS      # 위 명령대로 만들었다면 tmate
+
+gh variable set API_BASE_URL
+gh variable set WS_BASE_URL
+gh variable set SIGNALING_URL
+```
+
+| 종류 | 이름 | 필수 |
+| --- | --- | --- |
+| Secret | `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` | O |
+| Secret | `TURN_USERNAME`, `TURN_PASSWORD` | |
+| Variable | `API_BASE_URL`, `WS_BASE_URL`, `SIGNALING_URL` | O |
+| Variable | `WHISPER_X_BASE_URL`, `STUN_URL`, `TURN_URLS` | |
+
+Release의 APK는 누구나 받을 수 있어 **TURN 계정을 등록하면 그대로 공개됩니다.** 서버가 짧게 쓰는 TURN 계정을 발급하도록 바꾸기 전에는 등록하지 않는 것을 권장합니다. 등록하지 않으면 두 기기가 직접 연결되지 않는 네트워크에서는 통화가 안 될 수 있습니다.
+
+### 로컬에서 서명된 APK 만들기
+
+`.env`에 아래 값을 추가하고 `./gradlew assembleRelease`를 실행합니다. 값이 없으면 서명되지 않은 APK가 만들어집니다.
+
+```
+RELEASE_KEYSTORE_FILE=/절대/경로/tmate-release.keystore
+RELEASE_KEYSTORE_PASSWORD=
+RELEASE_KEY_ALIAS=tmate
+```
+
 ## 사용 방법
 
 통화하려면 두 기기에 앱을 설치하고 같은 서버에 연결해야 합니다.
