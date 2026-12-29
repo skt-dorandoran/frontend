@@ -34,6 +34,9 @@ if (missingConfigKeys.isNotEmpty()) {
     logger.warn("설정 값이 비어 있어 앱에서 서버에 연결할 수 없습니다: ${missingConfigKeys.joinToString()} (.env.example 참고)")
 }
 
+// 배포용 서명 정보. 없으면 release APK는 서명되지 않은 채로 만들어진다(debug 키로 대신하지 않는다).
+val releaseKeystoreFile = configValue("RELEASE_KEYSTORE_FILE")
+
 android {
     namespace = "org.duckdns.dorandoran.callaiassistant"
     compileSdk {
@@ -47,7 +50,7 @@ android {
         applicationId = "org.duckdns.dorandoran.callaiassistant"
         minSdk = 33
         targetSdk = 36
-        versionCode = 1
+        versionCode = providers.environmentVariable("VERSION_CODE").orNull?.toInt() ?: 1
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -72,8 +75,20 @@ android {
         }
     }
 
+    signingConfigs {
+        if (releaseKeystoreFile.isNotBlank()) {
+            create("release") {
+                storeFile = rootProject.file(releaseKeystoreFile)
+                storePassword = configValue("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = configValue("RELEASE_KEY_ALIAS")
+                keyPassword = configValue("RELEASE_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
