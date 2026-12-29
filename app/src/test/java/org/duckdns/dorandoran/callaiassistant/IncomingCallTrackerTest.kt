@@ -71,4 +71,21 @@ class IncomingCallTrackerTest {
         assertNull(tracker.ringing.value)
         assertTrue(tracker.accept("call-1"))
     }
+
+    @Test
+    fun `받은 직후 상대방이 끊어도 다음 전화를 받을 수 있다`() {
+        tracker.onIncoming(first)
+        tracker.accept(first.callId)
+        tracker.onRemoteEnded(first.callId)
+        assertTrue(tracker.onIncoming(second))
+    }
+
+    @Test
+    fun `이미 받은 전화는 받기 실패 정리에 영향을 받지 않는다`() {
+        tracker.onIncoming(first)
+        tracker.accept(first.callId)
+        tracker.dismiss(first.callId)
+        assertFalse(tracker.isEnded(first.callId))
+        assertFalse(tracker.onIncoming(second))
+    }
 }

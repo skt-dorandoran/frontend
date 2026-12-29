@@ -382,9 +382,9 @@ class CallSignalingManager(private val context: Context) {
      */
     fun setIncomingFromIntent(info: IncomingCallInfo): Boolean = tracker.restore(info)
 
-    /** 받지 못한 전화를 정리한다. 다른 전화로 통화 중이면 그 통화에는 영향이 없다. */
+    /** 받지 못한 전화를 정리한다. 통화 중인 전화에는 영향이 없다. */
     fun dismissIncoming(callId: String) {
-        tracker.onRemoteEnded(callId)
+        tracker.dismiss(callId)
     }
 
     /** 발신자가 끊었거나 거절해서 이미 끝난 전화인지 */

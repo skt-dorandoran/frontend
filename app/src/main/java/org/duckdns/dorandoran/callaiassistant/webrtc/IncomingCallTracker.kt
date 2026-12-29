@@ -45,14 +45,22 @@ class IncomingCallTracker {
         return true
     }
 
-    /** 상대방이 끊었거나 받지 않기로 한 전화를 정리한다. 울리던 전화였으면 true. */
+    /** 상대방이 끊었거나 사용자가 거절한 전화를 정리한다. 울리던 전화였으면 true. */
     @Synchronized
     fun onRemoteEnded(callId: String): Boolean {
         if (callId.isBlank()) return false
         endedCallId = callId
+        // 받은 직후 끊긴 경우에도 다음 전화를 받을 수 있게 한다.
+        if (acceptedCallId == callId) acceptedCallId = null
         if (_ringing.value?.callId != callId) return false
         _ringing.value = null
         return true
+    }
+
+    /** 연결하지 못한 전화를 정리한다. 이미 받은 전화에는 영향이 없다. */
+    @Synchronized
+    fun dismiss(callId: String) {
+        if (acceptedCallId != callId) onRemoteEnded(callId)
     }
 
     @Synchronized
