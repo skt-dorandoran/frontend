@@ -11,6 +11,7 @@ import android.telecom.Call
 import android.util.Log
 import android.view.WindowManager
 import android.view.View
+import android.widget.Toast
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -48,8 +49,10 @@ import org.duckdns.dorandoran.callaiassistant.CallAudioHelper
 import org.duckdns.dorandoran.callaiassistant.InCallManager
 import org.duckdns.dorandoran.callaiassistant.ui.screens.CallState
 import org.duckdns.dorandoran.callaiassistant.ui.screens.InCallScreen
-import org.duckdns.dorandoran.callaiassistant.ui.screens.WebRtcInCallScreen
+import org.duckdns.dorandoran.callaiassistant.ui.navigation.CallNavHost
 import org.duckdns.dorandoran.callaiassistant.webrtc.CallAudioManager
+import org.duckdns.dorandoran.callaiassistant.webrtc.CallSignalingManager
+import org.duckdns.dorandoran.callaiassistant.webrtc.WEBRTC_ROOM_ID
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
 import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcManager
 import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel
@@ -64,6 +67,9 @@ class InCallActivity : ComponentActivity() {
         @Volatile
         var isVisible: Boolean = false
     }
+    /** 알림의 받기 버튼으로 들어온 전화. 화면에서 한 번 더 누르지 않고 바로 받는다. */
+    private var answerRequest by mutableStateOf<CallSignalingManager.IncomingCallInfo?>(null)
+
     // 다이얼 화면에서 시작되었는지 추적 (통화 종료 후 다이얼 화면 복귀 여부 결정)
     private var isFromDialer = false
     private var proximityScreenOffEnabled = false
@@ -88,22 +94,9 @@ class InCallActivity : ComponentActivity() {
         // 다이얼 화면에서 시작되었는지 확인
         isFromDialer = intent?.getBooleanExtra("from_dialer", false) ?: false
         
-        // 인텐트로 전달된 수신 전화 정보를 시그널링 매니저에 설정
-        if (intent?.action == CallListeningService.ACTION_INCOMING_CALL) {
-            val callId = intent.getStringExtra(CallListeningService.EXTRA_CALL_ID) ?: ""
-            val roomId = intent.getStringExtra(CallListeningService.EXTRA_ROOM_ID)
-                ?: org.duckdns.dorandoran.callaiassistant.webrtc.WEBRTC_ROOM_ID
-            val callerNumber = intent.getStringExtra(CallListeningService.EXTRA_CALLER_NUMBER).orEmpty()
-            persistLatestCallNumber(callerNumber)
-            if (callId.isNotEmpty()) {
-                (application as? CallApp)?.callSignalingManager?.setIncomingFromIntent(
-                    org.duckdns.dorandoran.callaiassistant.webrtc.CallSignalingManager.IncomingCallInfo(
-                        callId,
-                        roomId,
-                        callerNumber
-                    )
-                )
-            }
+        // 화면이 다시 만들어질 때는 이전 인텐트를 다시 처리하지 않는다(받은 전화를 또 받지 않도록).
+        if (savedInstanceState == null) {
+            handleIncomingIntent(intent)
         }
         enableEdgeToEdge()
 
@@ -132,7 +125,8 @@ class InCallActivity : ComponentActivity() {
                 }
                 var isAccepting by remember { mutableStateOf(false) }
                 var isAccepted by remember { mutableStateOf(false) }
-                var wasBackgroundLaunched by remember { mutableStateOf(false) }
+                var isSessionEnded by remember { mutableStateOf(false) }
+                val coroutineScope = rememberCoroutineScope()
                 var webrtcPhoneNumber by remember { mutableStateOf("") }
                 val incomingCallState = callSignalingManager?.incomingCall
                 val incomingCall by incomingCallState?.collectAsState() ?: remember { mutableStateOf(null) }
@@ -159,63 +153,76 @@ class InCallActivity : ComponentActivity() {
                     }
                 }
                 
-                // 백그라운드에서 full-screen intent로 띄워진 경우, 자동으로 수락 처리
-                LaunchedEffect(incomingCall, wasBackgroundLaunched) {
-                    if (intent?.action == CallListeningService.ACTION_INCOMING_CALL && 
-                        incomingCall != null && 
-                        !wasBackgroundLaunched && 
-                        !isAccepted) {
-                        wasBackgroundLaunched = true
-                        // 약간의 지연 후 자동 수락
-                        delay(500)
-                        val callId = incomingCall!!.callId
-                        isAccepting = true
+                // 받기 버튼(수신 화면 또는 알림)을 눌렀을 때만 호출한다.
+                // 이 함수가 수락을 보내기 전에는 마이크, STT, 안내 멘트를 시작하지 않는다.
+                fun answer(info: CallSignalingManager.IncomingCallInfo) {
+                    if (isAccepting || isAccepted) return
+                    isAccepting = true
+                    startService(Intent(this@InCallActivity, CallListeningService::class.java).apply {
+                        action = CallListeningService.ACTION_CALL_HANDLED
+                    })
+                    coroutineScope.launch {
+                        val accepted = callSignalingManager?.acceptCall(info.callId) == true
+                        if (!accepted) {
+                            showCallUnavailableMessage(info.callId)
+                            callSignalingManager?.dismissIncoming(info.callId)
+                            finish()
+                            return@launch
+                        }
+                        webrtcPhoneNumber = info.callerNumber
                         isAccepted = true
                         callAudioManager.start()
-                        callSignalingManager?.acceptCall(callId)
-                        webRtcManager?.joinAsCallee(callId)
+                        webRtcManager?.joinAsCallee(info.callId)
+                    }
+                }
+
+                LaunchedEffect(answerRequest) {
+                    answerRequest?.let {
+                        answerRequest = null
+                        answer(it)
+                    }
+                }
+
+                // 통화 중에 화면이 사라지면 마이크가 켜진 채로 남지 않도록 통화를 정리한다.
+                DisposableEffect(Unit) {
+                    onDispose {
+                        if (isAccepted && !isSessionEnded) {
+                            callAudioManager.stop()
+                            webRtcManager?.hangup()
+                            callSignalingManager?.clearIncoming()
+                        }
                     }
                 }
 
                 // 원격에서 hangup을 받아 incomingCall이 null이 된 경우 액티비티 종료
                 LaunchedEffect(incomingCall, isAccepting, isAccepted, webRtcConnectionState) {
                     if (incomingCall == null &&
+                        !isAccepting &&
                         !isAccepted &&
-                        webRtcConnectionState == WebRtcConnectionState.DISCONNECTED
+                        webRtcConnectionState == WebRtcConnectionState.DISCONNECTED &&
+                        InCallManager.getPrimaryCall() == null
                     ) {
-                        if (isAccepting) {
-                            delay(1500)
-                            val hasCall = InCallManager.getPrimaryCall() != null
-                            isAccepting = false
-                            if (!hasCall) {
-                                // 수락 실패 시 종료
-                                finish()
-                            }
-                        } else if (InCallManager.getPrimaryCall() == null) {
-                            // 수신 알림 상태에서 incomingCall이 null이고 실제 통화도 없으면 종료
-                            finish()
-                        }
+                        // 받기 전에 상대방이 끊었거나 실제 통화가 없으면 종료
+                        finish()
                     }
                 }
 
-                if (incomingCall != null &&
+                var shownCall by remember { mutableStateOf(incomingCall) }
+                LaunchedEffect(incomingCall) {
+                    incomingCall?.let { shownCall = it }
+                }
+                val ringingCall = incomingCall ?: shownCall.takeIf { isAccepting }
+
+                if (ringingCall != null &&
                     !isAccepted &&
                     webRtcConnectionState == WebRtcConnectionState.DISCONNECTED
                 ) {
-                    val info = incomingCall!!
+                    val info = ringingCall
                     org.duckdns.dorandoran.callaiassistant.ui.screens.IncomingCallScreen(
                         callerName = incomingDisplayInfo.primary,
                         callerNumber = incomingDisplayInfo.secondary,
                         onAccept = {
-                            startService(Intent(this@InCallActivity, CallListeningService::class.java).apply {
-                                action = CallListeningService.ACTION_CALL_HANDLED
-                            })
-                            // InCallActivity에서 바로 전화 받기 (MainActivity로 이동하지 않음)
-                            callSignalingManager?.acceptCall(info.callId)
-                            isAccepting = true
-                            isAccepted = true
-                            callAudioManager.start()
-                            webRtcManager?.joinAsCallee(info.callId)
+                            answer(info)
                         },
                         onReject = {
                             startService(Intent(this@InCallActivity, CallListeningService::class.java).apply {
@@ -232,6 +239,7 @@ class InCallActivity : ComponentActivity() {
                         webRtcManager = webRtcManager,
                         callAudioManager = callAudioManager,
                         onEndCall = {
+                            isSessionEnded = true
                             callAudioManager.stop()
                             webRtcManager?.hangup()
                             callSignalingManager?.clearIncoming()
@@ -248,6 +256,7 @@ class InCallActivity : ComponentActivity() {
                             finish()
                         },
                         onRemoteDisconnected = {
+                            isSessionEnded = true
                             callAudioManager.stop()
                             webRtcManager?.hangup()
                             callSignalingManager?.clearIncoming()
@@ -284,6 +293,41 @@ class InCallActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
+    /** 수신 알림에서 온 인텐트를 처리한다. 받기 버튼으로 들어온 경우에만 바로 받는다. */
+    private fun handleIncomingIntent(intent: Intent?) {
+        val action = intent?.action
+        if (action != CallListeningService.ACTION_INCOMING_CALL &&
+            action != CallListeningService.ACTION_ANSWER_CALL
+        ) return
+        val callId = intent.getStringExtra(CallListeningService.EXTRA_CALL_ID).orEmpty()
+        if (callId.isEmpty()) return
+        val info = CallSignalingManager.IncomingCallInfo(
+            callId = callId,
+            roomId = intent.getStringExtra(CallListeningService.EXTRA_ROOM_ID) ?: WEBRTC_ROOM_ID,
+            callerNumber = intent.getStringExtra(CallListeningService.EXTRA_CALLER_NUMBER).orEmpty()
+        )
+        persistLatestCallNumber(info.callerNumber)
+        val answerable = (application as? CallApp)?.callSignalingManager?.setIncomingFromIntent(info) == true
+        if (action != CallListeningService.ACTION_ANSWER_CALL) return
+        if (answerable) {
+            answerRequest = info
+        } else {
+            showCallUnavailableMessage(callId)
+        }
+    }
+
+    private fun showCallUnavailableMessage(callId: String) {
+        val ended = (application as? CallApp)?.callSignalingManager?.isCallEnded(callId) == true
+        val message = if (ended) "상대방이 전화를 끊었습니다" else "전화를 연결하지 못했습니다"
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -536,7 +580,6 @@ private fun WebRtcCallContent(
     var callDuration by remember { mutableLongStateOf(0L) }
     var remoteSttStarted by remember { mutableStateOf(false) }
     var localSttStarted by remember { mutableStateOf(false) }
-    var hasActiveConversationSession by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         manager.onRemoteDisconnected = { onRemoteDisconnected() }
@@ -566,19 +609,6 @@ private fun WebRtcCallContent(
         }
     }
 
-    LaunchedEffect(connectionState, phoneNumber) {
-        val callActive = connectionState != org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcConnectionState.DISCONNECTED
-        if (callActive && !hasActiveConversationSession) {
-            val normalizedNumber = phoneNumber.ifBlank { "unknown" }
-            val sessionKey = "$normalizedNumber-${System.currentTimeMillis()}"
-            callViewModel.startNewConversationSession(sessionKey)
-            hasActiveConversationSession = true
-        } else if (!callActive && hasActiveConversationSession) {
-            callViewModel.endConversationSession()
-            hasActiveConversationSession = false
-        }
-    }
-
     LaunchedEffect(connectionState) {
         if (connectionState == org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcConnectionState.IN_CALL) {
             while (true) {
@@ -600,15 +630,12 @@ private fun WebRtcCallContent(
                 manager.stopLocalStt()
                 localSttStarted = false
             }
-            if (hasActiveConversationSession) {
-                callViewModel.endConversationSession()
-                hasActiveConversationSession = false
-            }
         }
     }
 
     val logMessages by manager.logMessages.collectAsState()
-    WebRtcInCallScreen(
+    // 텍스트 통화 화면으로도 이동할 수 있도록 MainActivity의 통화 화면과 같은 구성을 쓴다.
+    CallNavHost(
         phoneNumber = phoneNumber,
         connectionState = connectionState,
         callDurationSeconds = callDuration,
@@ -623,7 +650,7 @@ private fun WebRtcCallContent(
             manager.setLocalAudioTransmissionEnabled(enabled)
         },
         onDirectModeProximityActiveChanged = onDirectModeProximityActiveChanged,
-        viewModel = callViewModel
+        callViewModel = callViewModel
     )
 }
 

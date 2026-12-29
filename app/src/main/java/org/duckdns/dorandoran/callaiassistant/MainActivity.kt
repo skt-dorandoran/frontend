@@ -223,7 +223,10 @@ class MainActivity : ComponentActivity() {
             isInternal(intent) &&
             intent.getBooleanExtra(EXTRA_AUTO_CALL, false)
 
-        handleIncomingCallIntent(intent)
+        // 화면이 다시 만들어질 때는 이전 수신 인텐트를 다시 처리하지 않는다.
+        if (savedInstanceState == null) {
+            handleIncomingCallIntent(intent)
+        }
 
         setContent {
             CallaiassistantTheme {
@@ -900,7 +903,13 @@ private fun PhoneAppContent(
                     action = CallListeningService.ACTION_CALL_HANDLED
                 })
                 coroutineScope.launch {
-                    callSignalingManager.acceptCall(info.callId)
+                    if (!callSignalingManager.acceptCall(info.callId)) {
+                        val ended = callSignalingManager.isCallEnded(info.callId)
+                        callSignalingManager.dismissIncoming(info.callId)
+                        bannerMessage = if (ended) "상대방이 전화를 끊었습니다" else "전화를 연결하지 못했습니다"
+                        bannerLocked = true
+                        return@launch
+                    }
                     callAudioManager.start()
                     webrtcPhoneNumber = info.callerNumber.ifBlank { "상대방" }
                     webRtcManager.joinAsCallee(info.callId)
