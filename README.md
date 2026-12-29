@@ -27,9 +27,9 @@
 flowchart LR
     A[T.mate 앱] <-->|통화 연결 정보| S[시그널링 서버]
     A <-->|음성| P[상대방 앱]
-    A -.->|직접 연결이 안 될 때| T[STUN/TURN 서버]
+    A -.->|"직접 연결이<br/>안 될 때"| T["STUN/TURN<br/>서버"]
     A <-->|음성, 자막| B[backend]
-    A -->|WAV| W[WhisperX 서버, 선택]
+    A -->|WAV| W["WhisperX 서버<br/>(선택)"]
 ```
 
 내장 TTS는 sherpa-onnx로 기기 안에서 음성을 만듭니다. 만든 음성은 커스텀 WebRTC 라이브러리가 마이크 소리와 섞어 상대방에게 보냅니다.
