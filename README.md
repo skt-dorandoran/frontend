@@ -81,7 +81,7 @@ cp .env.example .env
 | `API_BASE_URL` | O | backend HTTP 주소. `https://`로 시작 | backend를 배포한 주소 |
 | `WS_BASE_URL` | O | 실시간 STT WebSocket 주소. `wss://`로 시작 | backend와 같은 도메인 |
 | `SIGNALING_URL` | O | 통화 시그널링 WebSocket 주소. `wss://`로 시작 | 시그널링 서버를 배포한 주소 |
-| `WHISPER_X_BASE_URL` | | WhisperX 서버 주소. 비우면 실시간 STT 결과만 사용 | ai 저장소의 서버를 실행한 주소 |
+| `WHISPER_X_BASE_URL` | | WhisperX 서버 주소. 비우면 실시간 STT 결과만 사용. release 빌드는 `https://`만 가능하고 `http://`는 debug 빌드에서만 가능 | ai 저장소의 서버를 실행한 주소. 이 서버는 HTTP만 제공하므로 release에는 앞에 HTTPS 프록시(nginx, Caddy 등)를 둔 주소 |
 | `STUN_URL` | | STUN 서버. 예) `stun:호스트:3478` | [coturn](https://github.com/coturn/coturn)을 설치한 서버 주소 |
 | `TURN_URLS` | | TURN 서버. 여러 개면 쉼표로 구분 | coturn 서버 주소에 `?transport=udp` 또는 `?transport=tcp`를 붙임 |
 | `TURN_USERNAME`, `TURN_PASSWORD` | | TURN 계정 | coturn 설정의 `user=이름:비밀번호` |
@@ -89,7 +89,7 @@ cp .env.example .env
 - 같은 이름의 환경 변수, `.env`, `local.properties` 순서로 값을 찾습니다.
 - 필수 값이 비어 있어도 debug 빌드는 되지만 서버에 연결되지 않습니다. release 빌드는 실패합니다.
 - **설정한 값은 APK에 들어가며 누구나 꺼내 볼 수 있습니다.** 외부에 공개하면 안 되는 키는 넣지 마세요.
-- release 빌드는 `https://`와 `wss://`만 허용합니다. 로컬 HTTP 서버는 debug 빌드에서만 연결됩니다.
+- release 빌드는 `https://`와 `wss://`만 허용합니다. 서버 주소가 `http://`나 `ws://`이면 빌드가 실패합니다. 로컬 HTTP 서버는 debug 빌드에서만 연결됩니다.
 
 ### 실행
 

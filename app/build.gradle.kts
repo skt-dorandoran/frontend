@@ -30,6 +30,18 @@ val optionalConfigKeys = listOf(
 )
 val missingConfigKeys = requiredConfigKeys.filter { configValue(it).isBlank() }
 
+// release 빌드는 평문 통신을 차단하므로 암호화된 주소만 쓸 수 있다. 빈 값은 여기서 검사하지 않는다.
+val secureSchemes = mapOf(
+    "API_BASE_URL" to "https://",
+    "WHISPER_X_BASE_URL" to "https://",
+    "WS_BASE_URL" to "wss://",
+    "SIGNALING_URL" to "wss://"
+)
+val insecureConfigKeys = secureSchemes.filter { (key, scheme) ->
+    val value = configValue(key)
+    value.isNotBlank() && !value.startsWith(scheme, ignoreCase = true)
+}
+
 if (missingConfigKeys.isNotEmpty()) {
     logger.warn("설정 값이 비어 있어 앱에서 서버에 연결할 수 없습니다: ${missingConfigKeys.joinToString()} (.env.example 참고)")
 }
@@ -135,12 +147,20 @@ dependencies {
     implementation(files("libs/webrtc-custom.aar"))
 }
 
-// 서버 주소가 빠진 배포용 APK가 만들어지지 않도록 막는다.
+// 서버 주소가 빠졌거나 평문 주소라서 연결할 수 없는 배포용 APK가 만들어지지 않도록 막는다.
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     val missing = missingConfigKeys
+    val insecure = insecureConfigKeys
     doFirst {
         if (missing.isNotEmpty()) {
             throw GradleException("release 빌드에 필요한 설정 값이 없습니다: ${missing.joinToString()} (.env.example 참고)")
+        }
+        if (insecure.isNotEmpty()) {
+            val details = insecure.entries.joinToString { (key, scheme) -> "$key($scheme)" }
+            throw GradleException(
+                "release 빌드는 평문 통신(http://, ws://)을 차단하므로 이 주소로는 연결할 수 없습니다. " +
+                    "괄호 안의 형식으로 바꾸세요: $details. 평문 주소는 debug 빌드에서만 쓸 수 있습니다."
+            )
         }
     }
 }
