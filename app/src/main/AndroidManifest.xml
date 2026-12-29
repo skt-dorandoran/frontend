@@ -118,6 +118,13 @@
             android:theme="@style/Theme.Callaiassistant" />
 
         <activity
+            android:name=".AccessCodeActivity"
+            android:exported="false"
+            android:label="접속 코드"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Callaiassistant" />
+
+        <activity
             android:name=".MyPhoneNumberActivity"
             android:exported="false"
             android:label="내 번호 설정"

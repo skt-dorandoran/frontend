@@ -1,5 +1,7 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -88,6 +90,8 @@ import androidx.navigation.NavController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.duckdns.dorandoran.callaiassistant.ui.components.AiNoticeBanner
+import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
 import org.duckdns.dorandoran.callaiassistant.tts.TtsManager
 import org.duckdns.dorandoran.callaiassistant.tts.SherpaOnnxTtsManager
@@ -241,6 +245,7 @@ fun WebRtcInCallScreen(
     var isSpeakerphoneOn by remember { mutableStateOf(audioManager.isSpeakerphoneOn) }
     var hasAppliedInitialSpeakerphoneOff by remember { mutableStateOf(false) }
     // 음성 클론 TTS 분기용 상태
+    val aiNotice by ApiClient.auth.notice.collectAsState()
     val voiceId = remember { org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore.getVoiceId(context) }
     val isVoiceCloneEnabled = remember { org.duckdns.dorandoran.callaiassistant.SettingsStore.isVoiceCloneEnabled(context) }
     val introPromptEnabled = SettingsStore.isCallIntroPromptEnabled(context)
@@ -717,9 +722,11 @@ fun WebRtcInCallScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .wrapContentHeight(),
+                                        .wrapContentHeight()
+                                        .verticalScroll(rememberScrollState()),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
+                                    aiNotice?.let { AiNoticeBanner(notice = it, textScale = textScale) }
                                     Text(
                                         text = lastRemoteTypedMessageText,
                                         style = MaterialTheme.typography.bodyMedium.copy(

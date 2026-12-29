@@ -23,7 +23,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.duckdns.dorandoran.callaiassistant.auth.AuthState
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
+import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneApi
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneNotification
@@ -87,6 +89,15 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
             if (activity?.isFinishing == true && currentEnabled && !currentTrained) {
                 SettingsStore.setVoiceCloneEnabled(context, false)
             }
+        }
+    }
+
+    fun startTraining() {
+        if (ApiClient.auth.state.value == AuthState.REGISTERED) {
+            context.startActivity(Intent(context, VoiceTrainingActivity::class.java))
+        } else {
+            Toast.makeText(context, "접속 코드를 먼저 등록해 주세요.", Toast.LENGTH_LONG).show()
+            context.startActivity(Intent(context, AccessCodeActivity::class.java))
         }
     }
 
@@ -190,6 +201,17 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                     lineHeight = 20.sp
                 )
 
+                // voiceId가 바뀔 때마다 다시 확인한다.
+                if (remember(voiceId) { VoiceCloneStore.isRetrainRequired(context) }) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "이 기기에서 만든 음성 모델이 아니어서 쓸 수 없어요. 목소리를 다시 학습할 때까지 기본 목소리로 전달해요.",
+                        color = Color(0xFFD32F2F),
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(40.dp))
 
                 // Action Button Section
@@ -212,8 +234,7 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                         if (!isVoiceTrained) {
                             Button(
                                 onClick = {
-                                    val intent = Intent(context, VoiceTrainingActivity::class.java)
-                                    context.startActivity(intent)
+                                    startTraining()
                                 },
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = primaryBlue,
@@ -244,8 +265,7 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                             ) {
                                 Button(
                                     onClick = {
-                                        val intent = Intent(context, VoiceTrainingActivity::class.java)
-                                        context.startActivity(intent)
+                                        startTraining()
                                     },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = Color(0xFF537CEC), // 파란색
@@ -305,13 +325,27 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                                                         val result = withContext(Dispatchers.IO) {
                                                             VoiceCloneApi.deleteVoiceClone(voiceIdLocal)
                                                         }
-                                                        if (result) {
-                                                            VoiceCloneStore.clearVoiceId(context)
-                                                            voiceIdFlow.value = null
-                                                            Toast.makeText(context, "음성 클론 모델이 삭제되었습니다.", Toast.LENGTH_SHORT).show()
-                                                        } else {
-                                                            Toast.makeText(context, "모델 삭제 실패", Toast.LENGTH_SHORT).show()
+                                                        // 실패하면 다시 시도할 수 있고, 새로 학습한 모델도 지울 수 있어야 한다.
+                                                        isDeleteButtonVisible = true
+                                                        val message = when (result) {
+                                                            VoiceCloneApi.DeleteResult.DELETED -> {
+                                                                VoiceCloneStore.clearVoiceId(context)
+                                                                voiceIdFlow.value = null
+                                                                "음성 클론 모델이 삭제되었습니다."
+                                                            }
+                                                            VoiceCloneApi.DeleteResult.NOT_OWNER -> {
+                                                                VoiceCloneStore.requireRetrain(context, voiceIdLocal)
+                                                                voiceIdFlow.value = null
+                                                                "이 기기에서 만든 모델이 아니어서 서버에서 지울 수 없어요. 앱에서는 더 쓰지 않아요."
+                                                            }
+                                                            VoiceCloneApi.DeleteResult.FAILED ->
+                                                                if (ApiClient.auth.state.value == AuthState.REGISTERED) {
+                                                                    "모델 삭제 실패"
+                                                                } else {
+                                                                    "접속 코드를 등록한 뒤 다시 시도해 주세요."
+                                                                }
                                                         }
+                                                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                                                     }
                                                 }
                                             }) { Text("확인") }

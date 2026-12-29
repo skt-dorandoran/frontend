@@ -88,6 +88,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import org.duckdns.dorandoran.callaiassistant.auth.AuthState
+import org.duckdns.dorandoran.callaiassistant.ui.screens.AccessCodeScreen
+import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.ui.screens.CallHistoryScreen
 import org.duckdns.dorandoran.callaiassistant.ui.screens.DialerScreen
 import org.duckdns.dorandoran.callaiassistant.ui.screens.IncomingCallScreen
@@ -1370,7 +1373,18 @@ private fun OnboardingFlow(
     var step by remember { mutableStateOf(0) }
     when (step) {
         0 -> OnboardingIntroScreen(onStart = { step = 1 }) // 1. 인트로 끝나면 step 1로 이동
-        else -> OnboardingPermissionsScreen(onAgreeComplete = onComplete) // 2. 약관 동의 끝나면 onComplete(권한 요청) 실행
+        1 -> OnboardingPermissionsScreen(
+            onAgreeComplete = {
+                val registered = ApiClient.auth.state.value == AuthState.REGISTERED
+                if (registered) onComplete() else step = 2
+            }
+        )
+        // 접속 코드는 나중에 설정에서도 등록할 수 있다. 끝나면 onComplete(권한 요청) 실행
+        else -> AccessCodeScreen(
+            skipLabel = "나중에 입력",
+            onSkip = onComplete,
+            onRegistered = onComplete
+        )
     }
 }
 
