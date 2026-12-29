@@ -2,7 +2,7 @@
 set -euo pipefail
 set -x
 
-ROOT_DIR="/Users/jaeyong/skt-dorandoran/frontend"
+ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC_DIR="$ROOT_DIR/webrtc-build/src"
 OUT_DIR="$ROOT_DIR/webrtc-build/out"
 AAR_OUT="$ROOT_DIR/webrtc-build/aar"
