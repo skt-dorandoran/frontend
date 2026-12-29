@@ -36,7 +36,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.duckdns.dorandoran.callaiassistant.data.CallLogRepository
 import org.duckdns.dorandoran.callaiassistant.tts.TtsManager
 import org.duckdns.dorandoran.callaiassistant.tts.SherpaOnnxTtsManager
@@ -78,17 +80,8 @@ class InCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 잠금 화면 위에 표시 및 화면 켜기 설정 (API별 호환 처리, 권한 필요 없음)
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(true)
-            setTurnScreenOn(true)
-        } else {
-            @Suppress("DEPRECATION")
-            window.addFlags(
-                android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
-                android.view.WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
-            )
-        }
+        setShowWhenLocked(true)
+        setTurnScreenOn(true)
         // 추가: 화면 끄기 방지 (선택사항)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         
@@ -328,11 +321,7 @@ class InCallActivity : ComponentActivity() {
     }
 
     private fun startCallListeningService() {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            startForegroundService(Intent(this, CallListeningService::class.java))
-        } else {
-            startService(Intent(this, CallListeningService::class.java))
-        }
+        startForegroundService(Intent(this, CallListeningService::class.java))
     }
 
     private fun persistLatestCallNumber(number: String) {
@@ -747,9 +736,7 @@ private fun InCallContent(onFinish: () -> Unit) {
         onSpeakText = if (ttsReady) {
             if (isVoiceCloneEnabled && !voiceId.isNullOrBlank()) {
                 { text: String ->
-                    android.util.Log.d("VoiceCloneTTS", "ttsReady: $ttsReady, isVoiceCloneEnabled: $isVoiceCloneEnabled, voiceId: $voiceId")
-                    android.util.Log.d("VoiceCloneTTS", "==> voiceCloneTTS 분기 진입, text: $text")
-                    val callIdStr = call.details?.let { it.javaClass.getMethod("getCallId").invoke(it)?.toString() } ?: "call_${System.currentTimeMillis()}"
+                    val callIdStr = "call_${System.currentTimeMillis()}"
                     val contextSafe = context.applicationContext
                     coroutineScope.launch {
                         VoiceCloneTtsApi.synthesizeVoiceClone(
@@ -760,10 +747,10 @@ private fun InCallContent(onFinish: () -> Unit) {
                             context = contextSafe
                         ).let { wavFile ->
                             if (wavFile != null && wavFile.exists()) {
-                                android.util.Log.d("VoiceCloneTTS", "음성 클론 TTS 합성 및 재생 성공: ${wavFile.absolutePath}")
-                                SherpaOnnxTtsManager.playWavFile(wavFile, audioManager)
+                                android.util.Log.d("VoiceCloneTTS", "음성 클론 TTS 합성 성공")
+                                withContext(Dispatchers.IO) { SherpaOnnxTtsManager.playWavFile(wavFile, audioManager) }
                             } else {
-                                android.util.Log.w("VoiceCloneTTS", "음성 클론 TTS 합성 실패, 내장 TTS로 대체: $text")
+                                android.util.Log.w("VoiceCloneTTS", "음성 클론 TTS 합성 실패, 내장 TTS로 대체")
                                 SherpaOnnxTtsManager.speak(text, audioManager)
                             }
                         }
@@ -771,8 +758,6 @@ private fun InCallContent(onFinish: () -> Unit) {
                 }
             } else {
                 { text: String ->
-                    android.util.Log.d("VoiceCloneTTS", "ttsReady: $ttsReady, isVoiceCloneEnabled: $isVoiceCloneEnabled, voiceId: $voiceId")
-                    android.util.Log.d("VoiceCloneTTS", "==> SherpaOnnxTtsManager(내장 TTS) 분기 진입, text: $text")
                     SherpaOnnxTtsManager.speak(text, audioManager)
                 }
             }

@@ -5,6 +5,7 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import org.json.JSONObject
 import java.io.File
@@ -32,14 +33,14 @@ object VoiceCloneApi {
                 .url("${NetworkUrlUtil.DORANDORAN_HTTPS_BASE_URL}/api/v1/voice/clone")
                 .post(requestBody)
                 .build()
-            val response = client.newCall(request).execute()
-            val respBody = response.body?.string()
-            if (response.isSuccessful) {
-                android.util.Log.d(TAG, "trainVoiceClone 성공: $respBody")
-                JSONObject(respBody)
-            } else {
-                android.util.Log.e(TAG, "trainVoiceClone 실패: status=${response.code}, body=$respBody, modelName=$modelName, modelFile=${modelFile.absolutePath}")
-                null
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    android.util.Log.d(TAG, "trainVoiceClone 성공")
+                    JSONObject(response.body?.string().orEmpty())
+                } else {
+                    android.util.Log.e(TAG, "trainVoiceClone 실패: status=${response.code}")
+                    null
+                }
             }
         } catch (e: Exception) {
             android.util.Log.e(TAG, "trainVoiceClone 예외: ${e.message}", e)
@@ -56,21 +57,20 @@ object VoiceCloneApi {
             val client = OkHttpClient()
             val json = JSONObject()
             json.put("voiceId", voiceId)
-            val body = okhttp3.RequestBody.create("application/json".toMediaTypeOrNull(), json.toString())
+            val body = json.toString().toRequestBody("application/json".toMediaTypeOrNull())
             val request = Request.Builder()
                 .url("${NetworkUrlUtil.DORANDORAN_HTTPS_BASE_URL}/api/v1/voice/$voiceId")
                 .delete(body)
                 .build()
-            val response = client.newCall(request).execute()
-            val respBody = response.body?.string()
-            if (response.isSuccessful) {
-                val respJson = JSONObject(respBody)
-                val result = respJson.optString("status") == "ok"
-                android.util.Log.d(TAG, "deleteVoiceClone 성공: $respBody")
-                result
-            } else {
-                android.util.Log.e(TAG, "deleteVoiceClone 실패: status=${response.code}, body=$respBody, voiceId=$voiceId")
-                false
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) {
+                    val result = JSONObject(response.body?.string().orEmpty()).optString("status") == "ok"
+                    android.util.Log.d(TAG, "deleteVoiceClone 응답: ok=$result")
+                    result
+                } else {
+                    android.util.Log.e(TAG, "deleteVoiceClone 실패: status=${response.code}")
+                    false
+                }
             }
         } catch (e: Exception) {
             android.util.Log.e(TAG, "deleteVoiceClone 예외: ${e.message}", e)

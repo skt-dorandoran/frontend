@@ -18,15 +18,17 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
 
     <application
         android:name=".CallApp"
-        android:allowBackup="true"
-        android:usesCleartextTraffic="true"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
-        android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -71,9 +73,15 @@
             </intent-filter>
         </activity>
 
+        <!-- 수신 전화 표시와 자동 발신은 앱 내부에서만 이 이름으로 요청한다. -->
+        <activity-alias
+            android:name=".InternalEntryActivity"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
         <activity
             android:name=".InCallActivity"
-            android:exported="true"
+            android:exported="false"
             android:label="@string/app_name"
             android:theme="@style/Theme.Callaiassistant"
             android:launchMode="singleInstance"
@@ -172,26 +180,6 @@
             android:exported="false"
             android:foregroundServiceType="phoneCall" />
 
-        <receiver
-            android:name=".BootReceiver"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
-                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
-            </intent-filter>
-        </receiver>
-
-            <receiver
-                android:name=".IncomingCallBroadcastReceiver"
-                android:enabled="true"
-                android:exported="true">
-                <intent-filter>
-                    <action android:name="org.duckdns.dorandoran.INCOMING_CALL" />
-                </intent-filter>
-            </receiver>
         <service
             android:name=".AppInCallService"
             android:exported="true"

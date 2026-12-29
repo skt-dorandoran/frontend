@@ -1,49 +1,210 @@
-# T.mate (SKT FLY AI 8기 도란도란 1팀, 통화 AI Agent)
+# T.mate
 
-## 소개
-이 프로젝트는 청각장애인을 위한 AI 음성 통화 에이전트 기능을 제공하는 Android 앱 프론트엔드이며, 서비스명은 **T.mate**입니다. WebRTC 기반 실시간 통화에 TTS(음성합성) 데이터를 네이티브로 믹싱하여, 상대방이 실제로 TTS 음성을 들을 수 있도록 구현되었습니다.
+청각장애인을 위한 AI 음성 통화 Android 앱입니다. SKT FLY AI 8기 도란도란 1팀이 만들었습니다.
+
+상대방의 말은 자막으로 보여 주고, 입력한 글은 음성으로 바꿔 상대방에게 들려줍니다. 이 저장소에는 Android 앱 코드가 있습니다.
+
+| 저장소 | 역할 |
+| --- | --- |
+| frontend (현재 저장소) | Android 앱 |
+| [backend](https://github.com/skt-dorandoran/backend) | 실시간 STT, 추천 답변, 말 보정, 음성 클론 API |
+| [ai](https://github.com/skt-dorandoran/ai) | WhisperX 기반 STT 서버 |
 
 ## 주요 기능
-- WebRTC 기반 실시간 음성 통화
-- TTS(텍스트-음성 변환) PCM 데이터 실시간 믹싱 및 송출
-- 커스텀 AudioDeviceModule 및 JNI 연동
-- Compose 기반 UI 및 Android 최신 아키텍처 적용
-- 다양한 통화/오디오 제어 기능
 
-## 시스템 구조
-- Kotlin(Android) + Jetpack Compose UI
-- JNI(C++)로 WebRTC 네이티브 오디오 믹싱
-- 커스텀 빌드된 webrtc-custom.aar, sherpa-onnx.aar 활용
-- 주요 네이티브/자바 구조:
-	- app/src/main/cpp: 오디오 믹서, TTS PCM 큐, JNI 브릿지
-	- app/libs: 커스텀 AAR 라이브러리
-	- app/src/main/java: 앱 로직 및 UI
+- **1:1 음성 통화**: WebRTC로 통화하고, 앱이 백그라운드에 있어도 전화를 받을 수 있습니다.
+- **실시간 자막**: 내 말과 상대방의 말을 각각 텍스트로 표시합니다.
+- **직접 말하기**: 직접 말하거나 AI 추천 답변을 골라 음성으로 전달합니다.
+- **AI 보정**: 말한 내용을 AI가 다듬으면 확인한 뒤 음성으로 전달합니다. 상대방이 알아듣지 못한 것으로 감지되면 이 모드로 자동 전환할 수 있습니다.
+- **텍스트 통화**: 입력한 글이나 미리 저장한 원클릭 답변을 음성으로 전달합니다.
+- **침묵 안내**: 대화가 끊기면 "잠시만요"를 음성으로 전달합니다.
+- **음성 클론**: 세 문장을 녹음하면 내 목소리로 말할 수 있습니다.
+- **전화 앱 기능**: 다이얼, 연락처 검색, 최근 기록을 제공하고 기본 전화 앱으로 설정할 수 있습니다.
 
-## 빌드 및 실행 방법
-1. Android SDK, NDK, CMake(3.22.1) 설치 필요 (webrtc-build/android-sdk/ 경로 사용)
-2. webrtc-custom.aar, sherpa-onnx.aar을 app/libs에 위치시킴
-3. local.properties에 sdk.dir=webrtc-build/android-sdk 경로 지정
-4. Gradle 빌드:
-	 ```sh
-	 ./gradlew assembleDebug
-	 ```
-5. Android 13(API 33) 이상 에뮬레이터/단말에서 실행 권장
+## 구성
 
-## 주요 버전 정보
-- Android Gradle Plugin: 최신 (settings.gradle.kts 참고)
-- compileSdk: 35, minSdk: 35, targetSdk: 36
-- Java: 17
-- CMake: 3.22.1
+```mermaid
+flowchart LR
+    A[T.mate 앱] <-->|통화 연결 정보| S[시그널링 서버]
+    A <-->|음성| P[상대방 앱]
+    A -.->|"직접 연결이<br/>안 될 때"| T["STUN/TURN<br/>서버"]
+    A <-->|음성, 자막| B[backend]
+    A -->|WAV| W["WhisperX 서버<br/>(선택)"]
+```
 
-## 기술 스택
-- Kotlin, Jetpack Compose, Android SDK/NDK
-- WebRTC (커스텀 빌드)
-- JNI, C++
-- Gradle, CMake
+내장 TTS는 sherpa-onnx로 기기 안에서 음성을 만듭니다. 만든 음성은 커스텀 WebRTC 라이브러리가 마이크 소리와 섞어 상대방에게 보냅니다.
 
-## 참고 및 문서
+| 경로 | 내용 |
+| --- | --- |
+| `app/src/main/java/.../webrtc` | 통화 연결, 시그널링, 오디오 경로, TTS 주입 |
+| `app/src/main/java/.../stt`, `tts` | 음성 인식과 음성 합성 |
+| `app/src/main/java/.../ai`, `voiceclone` | 추천 답변, 말 보정, 음성 클론 API |
+| `app/src/main/java/.../ui` | Compose 화면과 ViewModel |
+| `app/src/main/cpp` | 네이티브 오디오 믹서 (JNI). 현재 믹싱은 커스텀 WebRTC가 처리하므로 앱에서 불러오지 않음 |
+| `app/src/main/assets` | 음성 인식, 음성 합성 모델 |
+| `app/libs` | 커스텀 WebRTC, sherpa-onnx AAR |
+| `webrtc-build` | 커스텀 WebRTC 빌드에 쓴 도구와 결과물 |
+
+## 빌드
+
+### 준비물
+
+| 항목 | 버전 |
+| --- | --- |
+| JDK | 17 |
+| Android SDK Platform | 37.1 |
+| Android SDK Build Tools | 36.0.0 |
+| NDK | 28.2.13676358 |
+| CMake | 3.22.1 |
+
+앱은 Android 13(API 33) 이상에서 실행됩니다. `compileSdk`는 37.1, `targetSdk`는 36입니다. Gradle은 저장소의 wrapper가 내려받습니다.
+
+저장소가 약 2.7GB입니다. 앱만 빌드한다면 `webrtc-build`를 빼고 받을 수 있습니다.
+
+```sh
+git clone --filter=blob:none --no-checkout https://github.com/skt-dorandoran/frontend.git
+cd frontend
+git sparse-checkout set --no-cone '/*' '!/webrtc-build/'
+git checkout develop
+```
+
+### 설정
+
+`.env.example`을 복사해 값을 채웁니다. `.env`는 커밋되지 않습니다.
+
+```sh
+cp .env.example .env
+```
+
+| 이름 | 필수 | 설명 | 값을 얻는 방법 |
+| --- | --- | --- | --- |
+| `API_BASE_URL` | O | backend HTTP 주소. `https://`로 시작 | backend를 배포한 주소 |
+| `WS_BASE_URL` | O | 실시간 STT WebSocket 주소. `wss://`로 시작 | backend와 같은 도메인 |
+| `SIGNALING_URL` | O | 통화 시그널링 WebSocket 주소. `wss://`로 시작 | 시그널링 서버를 배포한 주소 |
+| `WHISPER_X_BASE_URL` | | WhisperX 서버 주소. 비우면 실시간 STT 결과만 사용. release 빌드는 `https://`만 가능하고 `http://`는 debug 빌드에서만 가능 | ai 저장소의 서버를 실행한 주소. 이 서버는 HTTP만 제공하므로 release에는 앞에 HTTPS 프록시(nginx, Caddy 등)를 둔 주소 |
+| `STUN_URL` | | STUN 서버. 예) `stun:호스트:3478` | [coturn](https://github.com/coturn/coturn)을 설치한 서버 주소 |
+| `TURN_URLS` | | TURN 서버. 여러 개면 쉼표로 구분 | coturn 서버 주소에 `?transport=udp` 또는 `?transport=tcp`를 붙임 |
+| `TURN_USERNAME`, `TURN_PASSWORD` | | TURN 계정 | coturn 설정의 `user=이름:비밀번호` |
+
+- 같은 이름의 환경 변수, `.env`, `local.properties` 순서로 값을 찾습니다.
+- 필수 값이 비어 있어도 debug 빌드는 되지만 서버에 연결되지 않습니다. release 빌드는 실패합니다.
+- **설정한 값은 APK에 들어가며 누구나 꺼내 볼 수 있습니다.** 외부에 공개하면 안 되는 키는 넣지 마세요.
+- release 빌드는 `https://`와 `wss://`만 허용합니다. 서버 주소가 `http://`나 `ws://`이면 빌드가 실패합니다. 로컬 HTTP 서버는 debug 빌드에서만 연결됩니다.
+
+### 실행
+
+Android Studio에서 저장소를 열어 실행하거나 명령줄에서 빌드합니다. 명령줄에서는 `ANDROID_HOME` 환경 변수나 `local.properties`의 `sdk.dir`에 SDK 경로를 지정합니다.
+
+```sh
+./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest    # 단위 테스트
+./gradlew lintDebug            # 정적 분석
+```
+
+### Docker로 빌드
+
+JDK와 Android SDK를 설치하지 않고 빌드할 수 있습니다. Docker에 메모리 8GB, 디스크 20GB 이상을 할당하세요. 이미지를 만들 때 [Android SDK 라이선스](https://developer.android.com/studio/terms)에 동의하게 됩니다.
+
+```sh
+./build-app-docker.sh                     # debug APK 빌드
+./build-app-docker.sh testDebugUnitTest   # 원하는 Gradle 작업 실행
+```
+
+## APK 자동 배포
+
+`develop` 브랜치에 코드가 올라가면 GitHub Actions가 단위 테스트와 빌드를 거쳐 [Releases](https://github.com/skt-dorandoran/frontend/releases)에 서명된 APK를 올립니다. 문서만 바뀌면 실행되지 않으며, Actions 화면에서 직접 실행할 수도 있습니다.
+
+처음 한 번 아래 설정이 필요합니다. 값이 빠지면 APK를 만들지 않고 필요한 이름을 알려 주며 실패합니다.
+
+### 1. 서명 키 만들기
+
+앱을 덮어써서 업데이트하려면 항상 같은 키로 서명해야 합니다. **키를 잃어버리면 기존 사용자는 앱을 지우고 다시 설치해야 하므로** 키스토어 파일과 비밀번호를 저장소 밖의 안전한 곳에 보관하세요.
+
+```sh
+keytool -genkeypair -v -storetype PKCS12 \
+  -keystore ~/tmate-release.keystore -alias tmate \
+  -keyalg RSA -keysize 4096 -validity 10000
+```
+
+### 2. GitHub에 값 등록
+
+[GitHub CLI](https://cli.github.com)로 로그인한 뒤 저장소 폴더에서 실행합니다. 값은 실행 후 묻는 창에 입력합니다. 웹에서는 **Settings > Secrets and variables > Actions**에서 등록합니다.
+
+```sh
+base64 < ~/tmate-release.keystore | tr -d '\n' | gh secret set RELEASE_KEYSTORE_BASE64
+gh secret set RELEASE_KEYSTORE_PASSWORD
+gh secret set RELEASE_KEY_ALIAS      # 위 명령대로 만들었다면 tmate
+
+gh variable set API_BASE_URL
+gh variable set WS_BASE_URL
+gh variable set SIGNALING_URL
+```
+
+| 종류 | 이름 | 필수 |
+| --- | --- | --- |
+| Secret | `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` | O |
+| Secret | `TURN_USERNAME`, `TURN_PASSWORD` | |
+| Variable | `API_BASE_URL`, `WS_BASE_URL`, `SIGNALING_URL` | O |
+| Variable | `WHISPER_X_BASE_URL`, `STUN_URL`, `TURN_URLS` | |
+
+Release의 APK는 누구나 받을 수 있어 **TURN 계정을 등록하면 그대로 공개됩니다.** 서버가 짧게 쓰는 TURN 계정을 발급하도록 바꾸기 전에는 등록하지 않는 것을 권장합니다. 등록하지 않으면 두 기기가 직접 연결되지 않는 네트워크에서는 통화가 안 될 수 있습니다.
+
+### 로컬에서 서명된 APK 만들기
+
+`.env`에 아래 값을 추가하고 `./gradlew assembleRelease`를 실행합니다. 값이 없으면 서명되지 않은 APK가 만들어집니다.
+
+```
+RELEASE_KEYSTORE_FILE=/절대/경로/tmate-release.keystore
+RELEASE_KEYSTORE_PASSWORD=
+RELEASE_KEY_ALIAS=tmate
+```
+
+## 사용 방법
+
+통화하려면 두 기기에 앱을 설치하고 같은 서버에 연결해야 합니다.
+
+1. 약관에 동의하고 전화, 연락처, 마이크, 알림 권한을 허용합니다.
+2. **설정 > 내 번호 설정**에서 내 번호를 확인합니다. 이 번호로 걸려 온 전화만 받습니다.
+3. 다이얼 화면에서 상대방 번호를 입력해 전화를 겁니다.
+4. 통화가 연결되면 **직접 말하기**, **AI 보정**, **텍스트 통화** 중에서 고릅니다.
+
+글자 크기, 통화 시작 안내 멘트, 원클릭 답변, 음성 클론은 설정에서 바꿀 수 있습니다.
+
+## 주요 라이브러리
+
+| 라이브러리 | 버전 | 용도 |
+| --- | --- | --- |
+| Kotlin | 2.5.0 | 언어, Compose 컴파일러 |
+| Android Gradle Plugin / Gradle | 9.4.1 / 9.8.1 | 빌드 |
+| Jetpack Compose BOM | 2026.12.00 | 화면 |
+| AndroidX Core, Activity, Lifecycle, Navigation | 1.20.0, 1.13.1, 2.11.1, 2.10.2 | 앱 기반, 화면 이동 |
+| OkHttp | 4.12.1 | HTTP, WebSocket |
+| Kotlin Coroutines | 1.11.0 | 비동기 처리 |
+| WebRTC | 커스텀 빌드 (`webrtc-custom.aar`) | 통화, TTS 주입 |
+| sherpa-onnx | 1.12.24 | 기기 내 음성 합성 |
+
+WebRTC는 TTS 주입 기능을 추가한 커스텀 빌드이므로 공개 배포판으로 바꾸면 동작하지 않습니다.
+
+## 역할 분담
+
+git 커밋 이력에서 확인되는 작업만 적었습니다.
+
+| 작성자 | 작업 |
+| --- | --- |
+| [한재용](https://github.com/rigizer) | 프로젝트 구성, WebRTC 통화와 커스텀 빌드, STT/TTS, 음성 클론 연동, AI 보정과 침묵 안내, 전화 앱 기능 |
+| [서채영](https://github.com/szzairong) | 온보딩, 설정, 음성 클론, 수신 화면, 추천 답변, 텍스트 통화 디자인 |
+| [윤아영](https://github.com/azeroo0) | 다이얼 키패드, 원클릭 답변 화면, 전화번호 표시 |
+| [윤수용](https://github.com/Richardyun01) | 텍스트 통화 키패드와 말풍선, AI 보정 모드 화면 |
+
+## 문서
+
+- [커스텀 WebRTC 사용 가이드](WEBRTC_CUSTOM_BUILD_GUIDE.md)
 - [TTS WebRTC 네이티브 믹싱 문제 해결 기록](TTS_WebRTC_Mixing_Solution.md)
 - [왜 커스텀 WebRTC에서만 TTS 믹싱이 동작하는가?](TTS_WebRTC_Mixing_Why_Custom_Works.md)
 - [음성 병합(Voice Merge) 작업 히스토리](voice_merge_history.md)
 - [STT 문장단위 개선 정리](STT_문장단위_개선_정리.md)
 - [STT 에코 유입 차단 조치 정리](STT_에코_유입_차단_조치_정리.md)
+
+## 라이선스
+
+[MIT](LICENSE)

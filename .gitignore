@@ -167,6 +167,14 @@ fabric.properties
 
 !/gradle/wrapper/gradle-wrapper.jar
 
-# End of https://www.toptal.com/developers/gitignore/api/android,androidstudiowebrtc-build/android-sdk/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/lib64/libclang-cpp.so.14git
+# End of https://www.toptal.com/developers/gitignore/api/android,androidstudio
+
+# 환경별 설정과 비밀 값
+.env
+.env.*
+!.env.example
+
+# WebRTC 빌드용 NDK의 대용량 라이브러리
+webrtc-build/android-sdk/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/lib64/libclang-cpp.so.14git
 webrtc-build/android-sdk/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/lib64/libclang.so.13
 webrtc-build/android-sdk/ndk/25.2.9519653/toolchains/llvm/prebuilt/linux-x86_64/lib64/liblldb.so.14.0.7git

@@ -65,7 +65,9 @@ import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcManager
 import org.duckdns.dorandoran.callaiassistant.util.ContactLookupUtil
 import org.duckdns.dorandoran.callaiassistant.util.rememberContactsVersion
 import android.util.Log
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val NOISE_ONLY_REGEX = Regex("^[\\p{Punct}\\s·…]+$")
 
@@ -162,21 +164,23 @@ fun CallTypingScreen(
                         context = contextSafe
                     )
                     if (wavFile != null && wavFile.exists()) {
-                        org.duckdns.dorandoran.callaiassistant.tts.SherpaOnnxTtsManager.playWavFile(
-                            wavFile = wavFile,
-                            audioManager = audioManager,
-                            onDone = {
-                                Log.d("CallTypingScreen", "VoiceClone TTS playback completed for: $textToSend")
-                                markSendDone()
-                            }
-                        )
+                        withContext(Dispatchers.IO) {
+                            org.duckdns.dorandoran.callaiassistant.tts.SherpaOnnxTtsManager.playWavFile(
+                                wavFile = wavFile,
+                                audioManager = audioManager,
+                                onDone = {
+                                    Log.d("CallTypingScreen", "VoiceClone TTS playback completed")
+                                    markSendDone()
+                                }
+                            )
+                        }
                     } else {
                         TtsManager.speak(
                             tts = messageTts,
                             text = textToSend,
                             audioManager = audioManager,
                             onDone = {
-                                Log.d("CallTypingScreen", "Fallback TTS playback completed for: $textToSend")
+                                Log.d("CallTypingScreen", "Fallback TTS playback completed")
                                 markSendDone()
                             }
                         )
@@ -188,7 +192,7 @@ fun CallTypingScreen(
                     text = textToSend,
                     audioManager = audioManager,
                     onDone = {
-                        Log.d("CallTypingScreen", "TTS playback completed for: $textToSend")
+                        Log.d("CallTypingScreen", "TTS playback completed")
                         markSendDone()
                     }
                 )

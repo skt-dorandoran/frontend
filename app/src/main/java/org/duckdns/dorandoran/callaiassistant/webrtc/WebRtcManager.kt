@@ -4,7 +4,6 @@ import android.content.Context
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.MediaRecorder
-import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +22,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
+import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import org.json.JSONObject
 import org.webrtc.AudioSink
 import org.webrtc.AudioSource
@@ -44,25 +44,18 @@ const val WEBRTC_ROOM_ID = "dorandoran-room"
 
 /**
  * WebRTC + coturn 시그널링 및 PeerConnection 관리
- * 참조: wss://wss.dorandoran.dev, STUN/TURN dorandoran.dev:3478
+ * 서버 주소와 TURN 계정은 빌드 설정(.env)에서 주입한다.
  */
 class WebRtcManager(private val context: Context, private val signalingManager: CallSignalingManager? = null) {
 
     companion object {
         private const val TAG = "WebRtcManager"
-        private const val SIGNALING_URL = "wss://wss.dorandoran.dev"
-
-        private val ICE_SERVERS = listOf(
-            PeerConnection.IceServer.builder("stun:dorandoran.dev:3478").createIceServer(),
-            PeerConnection.IceServer.builder("turn:dorandoran.dev:3478?transport=udp")
-                .setUsername("webrtc")
-                .setPassword("dorandoran2@")
-                .createIceServer(),
-            PeerConnection.IceServer.builder("turn:dorandoran.dev:3478?transport=tcp")
-                .setUsername("webrtc")
-                .setPassword("dorandoran2@")
+        private val ICE_SERVERS = IceServerConfig.fromBuildConfig().map { server ->
+            PeerConnection.IceServer.builder(server.url)
+                .setUsername(server.username)
+                .setPassword(server.password)
                 .createIceServer()
-        )
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -489,14 +482,9 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         var routeBluetooth = false
         var routeSpeaker = speakerphoneRouteHint
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val communicationDevice = audioManager.communicationDevice
-            routeBluetooth = communicationDevice?.let { it.isBluetoothCommunicationDevice() } ?: false
-            routeSpeaker = routeSpeaker || communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-        } else {
-            @Suppress("DEPRECATION")
-            routeSpeaker = routeSpeaker || audioManager.isSpeakerphoneOn
-        }
+        val communicationDevice = audioManager.communicationDevice
+        routeBluetooth = communicationDevice?.let { it.isBluetoothCommunicationDevice() } ?: false
+        routeSpeaker = routeSpeaker || communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
 
         @Suppress("DEPRECATION")
         routeSpeaker = routeSpeaker || audioManager.isSpeakerphoneOn
@@ -872,8 +860,13 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         updateCallId(callId)
         log("WS connecting ($role)...")
 
+        if (NetworkUrlUtil.SIGNALING_URL.isBlank()) {
+            log("SIGNALING_URL is not configured")
+            scope.launch { onRemoteDisconnected?.invoke() }
+            return
+        }
         val request = Request.Builder()
-            .url(SIGNALING_URL)
+            .url(NetworkUrlUtil.SIGNALING_URL)
             .build()
 
         val client = OkHttpClient.Builder()
@@ -1188,9 +1181,8 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                     scope.launch { onRemoteDisconnected?.invoke() }
                     hangup(sendSignal = false)
                 }
-                // 서버가 예기치 않은 타입을 보낼 수 있으므로 로그에 전체 페이로드 출력
                 else -> {
-                    log("Unhandled signaling type: $type - payload: $text")
+                    log("Unhandled signaling type: $type")
                 }
             }
         } catch (e: Exception) {
@@ -1303,11 +1295,13 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                 hangupSent = true
                 log("WS -> hangup sent")
                 // 웹소켓 닫기를 지연시켜 서버로 메시지가 전달될 시간을 확보
+                // (그 사이 새 통화가 시작되어도 새 소켓은 닫지 않도록 현재 소켓을 잡아 둔다)
+                val closingSocket = webSocket
                 scope.launch {
                     try {
                         kotlinx.coroutines.delay(500)
-                        try { webSocket?.close(1000, "hangup") } catch (_: Throwable) {}
-                        webSocket = null
+                        try { closingSocket?.close(1000, "hangup") } catch (_: Throwable) {}
+                        if (webSocket === closingSocket) webSocket = null
                         log("WebSocket closed after delay")
                     } catch (_: Throwable) {}
                 }

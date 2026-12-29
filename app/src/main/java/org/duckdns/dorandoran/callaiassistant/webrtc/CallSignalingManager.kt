@@ -18,6 +18,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
+import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -30,7 +31,6 @@ class CallSignalingManager(private val context: Context) {
 
     companion object {
         private const val TAG = "CallSignalingManager"
-        private const val SIGNALING_URL = "wss://wss.dorandoran.dev"
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -97,8 +97,13 @@ class CallSignalingManager(private val context: Context) {
             isStarting.set(false)
             return
         }
+        if (NetworkUrlUtil.SIGNALING_URL.isBlank()) {
+            Log.e(TAG, "SIGNALING_URL is not configured")
+            isStarting.set(false)
+            return
+        }
         Log.d(TAG, "Start listening...")
-        val request = Request.Builder().url(SIGNALING_URL).build()
+        val request = Request.Builder().url(NetworkUrlUtil.SIGNALING_URL).build()
         val ws = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 Log.d(TAG, "WS connected (listening)")
@@ -189,7 +194,7 @@ class CallSignalingManager(private val context: Context) {
                         val myNumber = normalizeNumber(SettingsStore.getMyPhoneNumber(context))
                         val targetNumber = normalizeNumber(calleeNumber)
                         if (myNumber.isNotBlank() && targetNumber.isNotBlank() && myNumber != targetNumber) {
-                            Log.d(TAG, "Incoming ignored (callee mismatch): target=$targetNumber, mine=$myNumber")
+                            Log.d(TAG, "Incoming ignored (callee mismatch)")
                             return
                         }
                     }
@@ -349,7 +354,6 @@ class CallSignalingManager(private val context: Context) {
             put("callerNumber", callerNumber)
             put("calleeNumber", normalizeNumber(calleeNumber))
         }.toString()
-        Log.d(TAG, "WS -> call: $callMsg")
         ws.send(callMsg)
         Log.d(TAG, "Call initiated via signaling socket - callId=$newCallId")
         return newCallId

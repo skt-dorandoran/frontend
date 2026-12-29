@@ -58,10 +58,7 @@ object AiSpeechCorrectionApi {
             client.newCall(request).execute().use { response ->
                 val responseBody = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    Log.e(
-                        TAG,
-                        "correct-speech failed: statusCode=${response.code}, body=$responseBody"
-                    )
+                    Log.e(TAG, "correct-speech failed: statusCode=${response.code}")
                     return@withContext null
                 }
                 val root = JSONObject(responseBody)

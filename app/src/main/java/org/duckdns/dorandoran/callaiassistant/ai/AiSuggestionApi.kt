@@ -70,12 +70,7 @@ object AiSuggestionApi {
                 }
 
                 if (!response.isSuccessful) {
-                    val responseText = responseBody.string()
-                    val detail = extractDetail(responseText)
-                    Log.e(
-                        TAG,
-                        "generate-response failed: statusCode=${response.code}, detail=$detail"
-                    )
+                    Log.e(TAG, "generate-response failed: statusCode=${response.code}")
                     return@withContext null
                 }
 
@@ -150,19 +145,6 @@ object AiSuggestionApi {
         } catch (e: Exception) {
             Log.e(TAG, "generate-response exception: ${e.message}", e)
             null
-        }
-    }
-
-    private fun extractDetail(responseText: String): String {
-        if (responseText.isBlank()) return "empty response body"
-        return try {
-            val json = JSONObject(responseText)
-            json.optString("detail")
-                .ifBlank { json.optString("message") }
-                .ifBlank { json.optString("error") }
-                .ifBlank { responseText.take(240) }
-        } catch (_: Exception) {
-            responseText.take(240)
         }
     }
 

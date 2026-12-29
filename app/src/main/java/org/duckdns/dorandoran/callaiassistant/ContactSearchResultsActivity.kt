@@ -57,7 +57,7 @@ class ContactSearchResultsActivity : ComponentActivity() {
                     onBack = { finish() },
                     onCallNumber = { number ->
                         val digits = number.filter { it.isDigit() || it == '+' }
-                        val intent = Intent(this, MainActivity::class.java).apply {
+                        val intent = MainActivity.internalIntent(this).apply {
                             data = Uri.parse("tel:$digits")
                             putExtra(MainActivity.EXTRA_AUTO_CALL, true)
                         }

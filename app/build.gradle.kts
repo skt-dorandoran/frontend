@@ -3,22 +3,79 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// 환경별 설정 값을 환경 변수, .env, local.properties 순서로 찾는다. 항목 설명은 .env.example 참고.
+fun parseKeyValues(text: String): Map<String, String> = text.lineSequence()
+    .map { it.trim() }
+    .filter { it.isNotEmpty() && !it.startsWith("#") && '=' in it }
+    .associate { line ->
+        val value = line.substringAfter('=').trim()
+        val quoted = value.length >= 2 && value.first() == value.last() && value.first() in "\"'"
+        line.substringBefore('=').trim() to if (quoted) value.substring(1, value.length - 1) else value
+    }
+
+val localConfig: Map<String, String> = listOf("local.properties", ".env")
+    .map { name ->
+        val file = rootProject.layout.projectDirectory.file(name)
+        parseKeyValues(providers.fileContents(file).asText.getOrElse(""))
+    }
+    .fold(emptyMap()) { merged, values -> merged + values.filterValues { it.isNotEmpty() } }
+
+fun configValue(key: String): String =
+    providers.environmentVariable(key).orNull?.takeIf { it.isNotBlank() }
+        ?: localConfig[key].orEmpty()
+
+val requiredConfigKeys = listOf("API_BASE_URL", "WS_BASE_URL", "SIGNALING_URL")
+val optionalConfigKeys = listOf(
+    "WHISPER_X_BASE_URL", "STUN_URL", "TURN_URLS", "TURN_USERNAME", "TURN_PASSWORD"
+)
+val missingConfigKeys = requiredConfigKeys.filter { configValue(it).isBlank() }
+
+// release 빌드는 평문 통신을 차단하므로 암호화된 주소만 쓸 수 있다. 빈 값은 여기서 검사하지 않는다.
+val secureSchemes = mapOf(
+    "API_BASE_URL" to "https://",
+    "WHISPER_X_BASE_URL" to "https://",
+    "WS_BASE_URL" to "wss://",
+    "SIGNALING_URL" to "wss://"
+)
+val insecureConfigKeys = secureSchemes.filter { (key, scheme) ->
+    val value = configValue(key)
+    value.isNotBlank() && !value.startsWith(scheme, ignoreCase = true)
+}
+
+if (missingConfigKeys.isNotEmpty()) {
+    logger.warn("설정 값이 비어 있어 앱에서 서버에 연결할 수 없습니다: ${missingConfigKeys.joinToString()} (.env.example 참고)")
+}
+
+// 배포용 서명 정보. 없으면 release APK는 서명되지 않은 채로 만들어진다(debug 키로 대신하지 않는다).
+val releaseKeystoreFile = configValue("RELEASE_KEYSTORE_FILE")
+
 android {
     namespace = "org.duckdns.dorandoran.callaiassistant"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "org.duckdns.dorandoran.callaiassistant"
         minSdk = 33
         targetSdk = 36
-        versionCode = 1
+        versionCode = providers.environmentVariable("VERSION_CODE").orNull?.toInt() ?: 1
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        
+
+        (requiredConfigKeys + optionalConfigKeys).forEach { key ->
+            val literal = configValue(key).replace("\\", "\\\\").replace("\"", "\\\"")
+            buildConfigField("String", key, "\"$literal\"")
+        }
+
         // NDK 설정
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            // webrtc-custom.aar에 x86 라이브러리가 없으므로 x86은 넣지 않는다.
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
     }
     
@@ -30,8 +87,20 @@ android {
         }
     }
 
+    signingConfigs {
+        if (releaseKeystoreFile.isNotBlank()) {
+            create("release") {
+                storeFile = rootProject.file(releaseKeystoreFile)
+                storePassword = configValue("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = configValue("RELEASE_KEY_ALIAS")
+                keyPassword = configValue("RELEASE_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -45,6 +114,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -69,15 +139,28 @@ dependencies {
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
-        // implementation(libs.webrtc.android) // webrtc-custom.aar만 사용
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
-    implementation(platform("androidx.compose:compose-bom:2023.10.01"))
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.material3:material3") // Material3 필수
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    
+
     // sherpa-onnx TTS (Espeak)
     implementation(files("libs/sherpa-onnx-1.12.24.aar"))
     implementation(files("libs/webrtc-custom.aar"))
+}
+
+// 서버 주소가 빠졌거나 평문 주소라서 연결할 수 없는 배포용 APK가 만들어지지 않도록 막는다.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    val missing = missingConfigKeys
+    val insecure = insecureConfigKeys
+    doFirst {
+        if (missing.isNotEmpty()) {
+            throw GradleException("release 빌드에 필요한 설정 값이 없습니다: ${missing.joinToString()} (.env.example 참고)")
+        }
+        if (insecure.isNotEmpty()) {
+            val details = insecure.entries.joinToString { (key, scheme) -> "$key($scheme)" }
+            throw GradleException(
+                "release 빌드는 평문 통신(http://, ws://)을 차단하므로 이 주소로는 연결할 수 없습니다. " +
+                    "괄호 안의 형식으로 바꾸세요: $details. 평문 주소는 debug 빌드에서만 쓸 수 있습니다."
+            )
+        }
+    }
 }

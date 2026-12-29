@@ -198,14 +198,14 @@ private fun SettingsContent(
                 Spacer(modifier = Modifier.height(0.dp))
 
                 // [수정됨] 슬라이더: 트랙에 세로 구분선(Tick) 추가
+                val textSizeSliderState = remember { SliderState(textSizeStep, steps = 1, trackRange = 0f..2f) }
+                textSizeSliderState.value = textSizeStep
                 Slider(
-                    value = textSizeStep,
+                    state = textSizeSliderState,
                     onValueChange = { textSizeStep = it },
                     onValueChangeFinished = {
                         textSizeStep = textSizeStep.roundToInt().toFloat()
                     },
-                    steps = 1,
-                    valueRange = 0f..2f,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 10.dp),

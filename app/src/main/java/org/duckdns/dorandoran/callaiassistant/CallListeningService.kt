@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
-import android.os.Build
 import android.os.IBinder
 import android.content.Context
 import android.os.PowerManager
@@ -61,9 +60,8 @@ class CallListeningService : Service() {
         }
         setupIncomingListener()
         (application as? CallApp)?.callSignalingManager?.startListening()
-        // START_STICKY: 시스템이 서비스를 강제 종료했을 때 자동 재시작
-        // START_REDELIVER_INTENT: 앱 강제 종료 후 재시작 시 intent 전달
-        return START_STICKY or START_REDELIVER_INTENT
+        // 시스템이 서비스를 강제 종료하면 마지막 intent와 함께 다시 시작한다.
+        return START_REDELIVER_INTENT
     }
 
     private fun stopIncomingNotification() {
@@ -84,7 +82,7 @@ class CallListeningService : Service() {
             // onIncomingCallReceived는 null로 설정하지 않음 (다시 시작될 때 필요)
             stopListening()
         }
-        wakeLock?.release()
+        wakeLock?.takeIf { it.isHeld }?.release()
         super.onDestroy()
     }
 
@@ -118,14 +116,13 @@ class CallListeningService : Service() {
         
         // WakeLock 획득 - 기기 화면 켜기
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (wakeLock == null) {
-            wakeLock = powerManager.newWakeLock(
-                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
-                "CallListeningService:IncomingCall"
-            ).apply {
-                acquire(3000L) // 3초간 유지
-            }
-        }
+        val lock = wakeLock ?: powerManager.newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+            "CallListeningService:IncomingCall"
+        ).apply {
+            setReferenceCounted(false)
+        }.also { wakeLock = it }
+        lock.acquire(3000L) // 3초간 유지
         
         val fullScreenIntent = Intent(this, InCallActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -135,10 +132,6 @@ class CallListeningService : Service() {
             addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION)
             addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            // API 27+: 잠금 화면 위에 표시
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                addFlags(0x00000800) // FLAG_ACTIVITY_SHOW_WHEN_LOCKED
-            }
             action = ACTION_INCOMING_CALL
             putExtra(EXTRA_CALL_ID, callId)
             putExtra(EXTRA_ROOM_ID, roomId)
@@ -151,7 +144,7 @@ class CallListeningService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         
-        val contentIntent = Intent(this, MainActivity::class.java).apply {
+        val contentIntent = MainActivity.internalIntent(this).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             action = ACTION_INCOMING_CALL
             putExtra(EXTRA_CALL_ID, callId)
@@ -195,47 +188,43 @@ class CallListeningService : Service() {
     }
 
     private fun createIncomingCallChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-            val existing = notificationManager.getNotificationChannel(CHANNEL_ID_INCOMING)
-            if (existing != null && existing.importance < NotificationManager.IMPORTANCE_HIGH) {
-                notificationManager.deleteNotificationChannel(CHANNEL_ID_INCOMING)
-            }
-
-            val audioAttributes = android.media.AudioAttributes.Builder()
-                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-                .build()
-            val vibratePattern = longArrayOf(0, 500, 200, 500, 200, 500)
-
-            val channel = NotificationChannel(
-                CHANNEL_ID_INCOMING,
-                "수신 전화",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply {
-                setShowBadge(true)
-                enableVibration(true)
-                setBypassDnd(true)
-                setSound(android.provider.Settings.System.DEFAULT_RINGTONE_URI, audioAttributes)
-                vibrationPattern = vibratePattern
-                lightColor = 0xFF0099CC.toInt()
-                enableLights(true)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            }
-            notificationManager.createNotificationChannel(channel)
+        val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val existing = notificationManager.getNotificationChannel(CHANNEL_ID_INCOMING)
+        if (existing != null && existing.importance < NotificationManager.IMPORTANCE_HIGH) {
+            notificationManager.deleteNotificationChannel(CHANNEL_ID_INCOMING)
         }
+
+        val audioAttributes = android.media.AudioAttributes.Builder()
+            .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+            .build()
+        val vibratePattern = longArrayOf(0, 500, 200, 500, 200, 500)
+
+        val channel = NotificationChannel(
+            CHANNEL_ID_INCOMING,
+            "수신 전화",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            setShowBadge(true)
+            enableVibration(true)
+            setBypassDnd(true)
+            setSound(android.provider.Settings.System.DEFAULT_RINGTONE_URI, audioAttributes)
+            vibrationPattern = vibratePattern
+            lightColor = 0xFF0099CC.toInt()
+            enableLights(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
+        notificationManager.createNotificationChannel(channel)
     }
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "수신 전화 대기",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                setShowBadge(false)
-            }
-            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "수신 전화 대기",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            setShowBadge(false)
         }
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
     }
 
     private fun persistLatestCallNumber(number: String) {

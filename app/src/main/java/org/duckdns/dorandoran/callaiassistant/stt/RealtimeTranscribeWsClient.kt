@@ -55,6 +55,10 @@ class RealtimeTranscribeWsClient(
 
     fun connect() {
         if (ws != null) return
+        if (NetworkUrlUtil.DORANDORAN_WSS_BASE_URL.isBlank()) {
+            onError("WS_BASE_URL is not configured")
+            return
+        }
         val request = Request.Builder().url(WS_URL).build()
         ws = client.newWebSocket(
             request,
@@ -72,7 +76,7 @@ class RealtimeTranscribeWsClient(
                     val initPayloadRaw = initPayload.toString()
                     Log.d(tag, "Crisis/comprehension request init: $initPayloadRaw")
                     webSocket.send(initPayloadRaw)
-                    Log.d(tag, "STT WS connected: ${NetworkUrlUtil.DORANDORAN_HTTPS_BASE_URL}")
+                    Log.d(tag, "STT WS connected")
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
@@ -168,7 +172,7 @@ class RealtimeTranscribeWsClient(
                 )
                 "silence_detected" -> onSilenceDetected(data.optDouble("silenceDuration", 0.0))
                 "comprehension_check" -> {
-                    logComprehensionEvent(data, raw)
+                    logComprehensionEvent(data)
                     onComprehension(
                         RealtimeComprehensionPayload(
                             status = data.optString("status", "ok"),
@@ -186,7 +190,7 @@ class RealtimeTranscribeWsClient(
                 else -> {
                     // 일부 이해실패 응답은 type 없이 status만 내려온다.
                     if (status.isNotBlank()) {
-                        logComprehensionEvent(data, raw)
+                        logComprehensionEvent(data)
                         onComprehension(
                             RealtimeComprehensionPayload(
                                 status = status,
@@ -199,21 +203,19 @@ class RealtimeTranscribeWsClient(
                 }
             }
         } catch (e: Exception) {
-            Log.e(tag, "Failed to parse STT WS message: $raw", e)
+            Log.e(tag, "Failed to parse STT WS message", e)
         }
     }
 
-    private fun logComprehensionEvent(data: JSONObject, raw: String) {
+    private fun logComprehensionEvent(data: JSONObject) {
         val status = data.optString("status", "ok")
         val failureCount = data.optInt("failureCount").takeIf { it >= 0 }
         val threshold = data.optInt("threshold").takeIf { it >= 0 }
         val enableAiCorrection = data.optBoolean("enableAiCorrection", false)
-        val matchedKeywords = data.optJSONArray("matchedKeywords")?.toString().orEmpty()
         Log.d(
             tag,
             "Crisis/comprehension event: status=$status, failureCount=$failureCount, " +
-                "threshold=$threshold, enableAiCorrection=$enableAiCorrection, " +
-                "matchedKeywords=$matchedKeywords, raw=$raw"
+                "threshold=$threshold, enableAiCorrection=$enableAiCorrection"
         )
     }
 

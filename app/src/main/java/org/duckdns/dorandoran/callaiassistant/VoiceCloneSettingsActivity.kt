@@ -56,7 +56,7 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
     val voiceIdFlow = remember { MutableStateFlow(VoiceCloneStore.getVoiceId(context)) }
 
     // 액티비티 재진입 시 voiceId 강제 갱신
-    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {

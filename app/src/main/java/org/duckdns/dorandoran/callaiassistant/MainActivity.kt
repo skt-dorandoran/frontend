@@ -12,7 +12,6 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.media.AudioManager
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -119,6 +118,16 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_AUTO_CALL = "extra_auto_call"
+        private const val INTERNAL_ENTRY_CLASS =
+            "org.duckdns.dorandoran.callaiassistant.InternalEntryActivity"
+
+        /** 자동 발신, 수신 전화 표시처럼 앱 내부에서만 허용하는 요청에 쓰는 인텐트. */
+        fun internalIntent(context: Context): Intent =
+            Intent().setClassName(context, INTERNAL_ENTRY_CLASS)
+
+        /** 외부에 공개된 MainActivity로 직접 들어온 인텐트면 false. */
+        private fun isInternal(intent: Intent?): Boolean =
+            intent?.component?.className == INTERNAL_ENTRY_CLASS
         private const val TAG = "MainActivity"
     }
 
@@ -128,17 +137,13 @@ class MainActivity : ComponentActivity() {
             add(Manifest.permission.READ_CALL_LOG)
             add(Manifest.permission.READ_CONTACTS)
             add(Manifest.permission.READ_PHONE_STATE)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                add(Manifest.permission.READ_PHONE_NUMBERS)
-            }
+            add(Manifest.permission.READ_PHONE_NUMBERS)
             add(Manifest.permission.RECORD_AUDIO)
         }.toTypedArray()
 
     private val optionalPermissions: Array<String>
         get() = buildList {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            }
+            add(Manifest.permission.POST_NOTIFICATIONS)
         }.toTypedArray()
 
     private val permissionLauncher = registerForActivityResult(
@@ -213,7 +218,10 @@ class MainActivity : ComponentActivity() {
 
         val initialPhoneNumber = intent?.data?.takeIf { it.scheme == "tel" }
             ?.schemeSpecificPart?.orEmpty()?.filter { c -> c.isDigit() || c == '+' } ?: ""
-        val autoCall = intent?.getBooleanExtra(EXTRA_AUTO_CALL, false) ?: false
+        // 화면이 다시 만들어질 때는 같은 번호로 또 걸지 않는다.
+        val autoCall = savedInstanceState == null &&
+            isInternal(intent) &&
+            intent.getBooleanExtra(EXTRA_AUTO_CALL, false)
 
         handleIncomingCallIntent(intent)
 
@@ -397,8 +405,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun ensureUnrestrictedBatteryUsage() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
-
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
         val now = System.currentTimeMillis()
         val lastPromptAt = prefs.getLong("battery_unrestricted_prompt_at", 0L)
@@ -440,15 +446,11 @@ class MainActivity : ComponentActivity() {
     }
 
     fun startCallListeningService() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(Intent(this, CallListeningService::class.java))
-        } else {
-            startService(Intent(this, CallListeningService::class.java))
-        }
+        startForegroundService(Intent(this, CallListeningService::class.java))
     }
 
     private fun handleIncomingCallIntent(intent: Intent?) {
-        if (intent?.action == CallListeningService.ACTION_INCOMING_CALL) {
+        if (intent?.action == CallListeningService.ACTION_INCOMING_CALL && isInternal(intent)) {
             val callId = intent.getStringExtra(CallListeningService.EXTRA_CALL_ID) ?: return
             val roomId = intent.getStringExtra(CallListeningService.EXTRA_ROOM_ID)
                 ?: org.duckdns.dorandoran.callaiassistant.webrtc.WEBRTC_ROOM_ID
@@ -1003,14 +1005,10 @@ private fun canReadDevicePhoneNumber(context: Context): Boolean {
         context,
         Manifest.permission.READ_PHONE_STATE
     ) == PackageManager.PERMISSION_GRANTED
-    val hasPhoneNumbers = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_PHONE_NUMBERS
-        ) == PackageManager.PERMISSION_GRANTED
-    } else {
-        false
-    }
+    val hasPhoneNumbers = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.READ_PHONE_NUMBERS
+    ) == PackageManager.PERMISSION_GRANTED
     val hasReadSms = ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.READ_SMS
@@ -1034,38 +1032,34 @@ private fun getDevicePhoneNumber(context: Context): String {
         return directNumber.filter { it.isDigit() }
     }
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
-        val subscriptionManager = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val modernNumber = try {
-                subscriptionManager?.activeSubscriptionInfoList
-                    ?.asSequence()
-                    ?.mapNotNull { info ->
-                        subscriptionManager.getPhoneNumber(info.subscriptionId)
-                            ?.filter { it.isDigit() }
-                            ?.takeIf { it.isNotBlank() }
-                    }
-                    ?.firstOrNull()
-                    .orEmpty()
-            } catch (e: SecurityException) {
-                ""
+    val subscriptionManager = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
+    val modernNumber = try {
+        subscriptionManager?.activeSubscriptionInfoList
+            ?.asSequence()
+            ?.mapNotNull { info ->
+                subscriptionManager.getPhoneNumber(info.subscriptionId)
+                    ?.filter { it.isDigit() }
+                    ?.takeIf { it.isNotBlank() }
             }
-            if (modernNumber.isNotBlank()) {
-                return modernNumber
-            }
-        }
+            ?.firstOrNull()
+            .orEmpty()
+    } catch (e: SecurityException) {
+        ""
+    }
+    if (modernNumber.isNotBlank()) {
+        return modernNumber
+    }
 
-        val subscriptionNumber = try {
-            subscriptionManager?.activeSubscriptionInfoList
-                ?.firstOrNull { !it.number.isNullOrBlank() }
-                ?.number
-                .orEmpty()
-        } catch (e: SecurityException) {
-            ""
-        }
-        if (subscriptionNumber.isNotBlank()) {
-            return subscriptionNumber.filter { it.isDigit() }
-        }
+    val subscriptionNumber = try {
+        subscriptionManager?.activeSubscriptionInfoList
+            ?.firstOrNull { !it.number.isNullOrBlank() }
+            ?.number
+            .orEmpty()
+    } catch (e: SecurityException) {
+        ""
+    }
+    if (subscriptionNumber.isNotBlank()) {
+        return subscriptionNumber.filter { it.isDigit() }
     }
 
     return ""
