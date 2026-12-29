@@ -84,7 +84,7 @@ class CallListeningService : Service() {
             // onIncomingCallReceived는 null로 설정하지 않음 (다시 시작될 때 필요)
             stopListening()
         }
-        wakeLock?.release()
+        wakeLock?.takeIf { it.isHeld }?.release()
         super.onDestroy()
     }
 
@@ -118,14 +118,13 @@ class CallListeningService : Service() {
         
         // WakeLock 획득 - 기기 화면 켜기
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (wakeLock == null) {
-            wakeLock = powerManager.newWakeLock(
-                PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
-                "CallListeningService:IncomingCall"
-            ).apply {
-                acquire(3000L) // 3초간 유지
-            }
-        }
+        val lock = wakeLock ?: powerManager.newWakeLock(
+            PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+            "CallListeningService:IncomingCall"
+        ).apply {
+            setReferenceCounted(false)
+        }.also { wakeLock = it }
+        lock.acquire(3000L) // 3초간 유지
         
         val fullScreenIntent = Intent(this, InCallActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

@@ -10,7 +10,7 @@ import androidx.core.app.NotificationManagerCompat
 object VoiceCloneNotification {
     private const val CHANNEL_ID = "voice_clone_channel"
     private const val CHANNEL_NAME = "음성 클론 알림"
-    private const val NOTIFICATION_ID = 1001
+    private const val NOTIFICATION_ID = 1003 // 1001, 1002는 CallListeningService가 사용
 
     fun showModelComplete(context: Context) {
         createChannel(context)
