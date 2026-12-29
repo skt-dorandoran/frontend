@@ -10,8 +10,10 @@ import android.os.IBinder
 import android.content.Context
 import android.os.PowerManager
 import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
 import android.os.Handler
 import android.os.Looper
+import org.duckdns.dorandoran.callaiassistant.util.formatPhoneNumberByRule
 import org.duckdns.dorandoran.callaiassistant.webrtc.CallSignalingManager.IncomingCallInfo
 
 /**
@@ -26,6 +28,8 @@ class CallListeningService : Service() {
         const val NOTIFICATION_ID = 1001
         const val ACTION_INCOMING_CALL = "org.duckdns.dorandoran.INCOMING_CALL"
         const val ACTION_CALL_HANDLED = "org.duckdns.dorandoran.CALL_HANDLED"
+        const val ACTION_ANSWER_CALL = "org.duckdns.dorandoran.ANSWER_CALL"
+        const val ACTION_REJECT_CALL = "org.duckdns.dorandoran.REJECT_CALL"
         const val EXTRA_CALL_ID = "call_id"
         const val EXTRA_ROOM_ID = "room_id"
         const val EXTRA_CALLER_NUMBER = "caller_number"
@@ -38,6 +42,13 @@ class CallListeningService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CALL_HANDLED) {
             stopIncomingNotification()
+            return START_STICKY
+        }
+        if (intent?.action == ACTION_REJECT_CALL) {
+            stopIncomingNotification()
+            intent.getStringExtra(EXTRA_CALL_ID)?.let { callId ->
+                (application as? CallApp)?.callSignalingManager?.rejectCall(callId)
+            }
             return START_STICKY
         }
         createNotificationChannel()
@@ -124,7 +135,7 @@ class CallListeningService : Service() {
         }.also { wakeLock = it }
         lock.acquire(3000L) // 3초간 유지
         
-        val fullScreenIntent = Intent(this, InCallActivity::class.java).apply {
+        fun inCallIntent(intentAction: String) = Intent(this, InCallActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
             addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -132,7 +143,7 @@ class CallListeningService : Service() {
             addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION)
             addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
             addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-            action = ACTION_INCOMING_CALL
+            action = intentAction
             putExtra(EXTRA_CALL_ID, callId)
             putExtra(EXTRA_ROOM_ID, roomId)
             putExtra(EXTRA_CALLER_NUMBER, callerNumber)
@@ -140,10 +151,29 @@ class CallListeningService : Service() {
         
         val fullScreenPendingIntent = PendingIntent.getActivity(
             this, System.currentTimeMillis().toInt(),
-            fullScreenIntent,
+            inCallIntent(ACTION_INCOMING_CALL),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         
+        // 알림의 받기 버튼: 수신 화면에서 다시 누르지 않고 바로 받는다.
+        val answerPendingIntent = PendingIntent.getActivity(
+            this, callId.hashCode(),
+            inCallIntent(ACTION_ANSWER_CALL),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val rejectPendingIntent = PendingIntent.getService(
+            this, callId.hashCode(),
+            Intent(this, CallListeningService::class.java).apply {
+                action = ACTION_REJECT_CALL
+                putExtra(EXTRA_CALL_ID, callId)
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val caller = Person.Builder()
+            .setName(formatPhoneNumberByRule(callerNumber).ifBlank { "상대방" })
+            .setImportant(true)
+            .build()
+
         val contentIntent = MainActivity.internalIntent(this).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             action = ACTION_INCOMING_CALL
@@ -160,7 +190,7 @@ class CallListeningService : Service() {
         val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         val notification = NotificationCompat.Builder(this, CHANNEL_ID_INCOMING)
             .setContentTitle("전화가 왔어요")
-            .setContentText("수신 전화 - 탭하여 받기")
+            .setContentText("수신 전화")
             .setSmallIcon(android.R.drawable.ic_menu_call)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -172,13 +202,15 @@ class CallListeningService : Service() {
             .setSound(android.provider.Settings.System.DEFAULT_RINGTONE_URI)
             .setVibrate(longArrayOf(0, 500, 200, 500))
             .setLights(-0x10000, 1000, 1000)
-            .setStyle(NotificationCompat.BigTextStyle().bigText("수신 전화 - 탭하여 받기"))
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(caller, rejectPendingIntent, answerPendingIntent))
             .setOngoing(true)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setColorized(true)
             .setColor(0xFF0099CC.toInt())
             .build()
-        
+        // 받거나 끊을 때까지 벨소리와 진동을 반복한다.
+        notification.flags = notification.flags or Notification.FLAG_INSISTENT
+
         try {
             notificationManager.notify(NOTIFICATION_ID + 1, notification)
             android.util.Log.d("CallListeningService", "Incoming notification posted with ID ${NOTIFICATION_ID + 1}")
