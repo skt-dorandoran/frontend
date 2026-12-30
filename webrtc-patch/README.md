@@ -4,8 +4,9 @@
 
 | 파일 | 내용 |
 | --- | --- |
-| `webrtc-custom.patch` | WebRTC 원본에 적용할 변경 9개 파일 |
-| `args.gn` | 빌드 설정(arm64). ABI별로 `target_cpu`만 다름 |
+| `webrtc-custom.patch` | WebRTC 원본에 적용할 변경 13개 파일 |
+| `args.gn` | 빌드 설정(arm64, debug). ABI별로 `target_cpu`, release는 `is_debug`만 다름 |
+| `tests/` | 믹서와 큐의 호스트 테스트 |
 | `LICENSE.webrtc` | WebRTC 원본 라이선스 |
 
 ## 기준 리비전
@@ -17,14 +18,35 @@
 
 | 파일 | 변경 |
 | --- | --- |
-| `modules/audio_device/audio_device_buffer.cc` | 마이크 입력에 TTS 믹싱. TTS가 나오는 동안 마이크 음량을 낮추고 클리핑 방지 |
-| `sdk/android/src/jni/audio_device/TtsAudioInjector_jni.{h,cc}` | TTS PCM 큐와 JNI 함수. 최대 96,000샘플(48kHz 모노 2초) |
-| `sdk/android/src/java/org/webrtc/audio/TtsAudioInjector.java` | 앱에서 호출하는 TTS 주입 API |
+| `modules/audio_device/tts_mic_mixer.{h,cc}` | TTS 큐(고정 크기 링 버퍼), 믹싱, 마이크 음소거 |
+| `modules/audio_device/audio_device_buffer.{h,cc}` | 마이크 입력을 받은 직후 믹서 호출 |
+| `modules/audio_device/BUILD.gn` | 믹서 파일 등록 |
+| `sdk/android/src/jni/audio_device/audio_device_module.cc` | 녹음 시작 전과 종료 후 TTS 큐와 믹서 상태 비우기 |
+| `sdk/android/src/jni/audio_device/TtsAudioInjector_jni.cc` | TTS 주입과 마이크 음소거 JNI 함수 |
+| `sdk/android/src/java/org/webrtc/audio/TtsAudioInjector.java` | 앱에서 호출하는 API |
 | `sdk/android/src/jni/jni_onload.cc` | `TtsAudioInjector` 네이티브 메서드 등록 |
 | `sdk/android/api/org/webrtc/AudioSink.java` | 음성 PCM을 받는 인터페이스 |
-| `sdk/android/api/org/webrtc/AudioTrack.java` | `addSink`, `removeSink` 추가 |
+| `sdk/android/api/org/webrtc/AudioTrack.java` | `addSink`, `removeSink` 추가. `dispose` 때 남은 sink 해제 |
 | `sdk/android/src/jni/pc/audio_track.cc` | 트랙의 PCM을 `AudioSink.onData`로 전달 |
 | `sdk/android/BUILD.gn` | 새 파일 등록, JNI 함수 심볼 공개 |
+
+### 믹싱 동작
+
+- TTS 큐: 최대 96,000샘플(48kHz 모노 2초). 가득 차면 새로 넣는 쪽의 뒷부분을 버림
+- TTS가 나오는 동안 마이크 음량 0.28배, TTS 0.92배, 70Hz 고역 필터, 리미터 적용
+- TTS가 끝나면 마이크 음량을 100ms 동안 원래대로 복귀
+- `nativeSetMicMuted(true)`: 10ms 페이드 후 마이크 성분만 제거. TTS는 계속 전송
+  - 프로세스 전체에 적용되며 녹음 장치를 다시 시작해도 유지. 기본값은 `false`
+  - 음소거 상태로 녹음을 시작하면 페이드 없이 첫 샘플부터 제거
+  - `SamplesReadyCallback`으로 받는 마이크 데이터(로컬 STT, 에코 판정)에는 영향 없음
+
+### 테스트
+
+```sh
+webrtc-patch/tests/run.sh
+```
+
+패치에서 믹서 소스를 꺼내 AddressSanitizer, UBSan, ThreadSanitizer로 실행. macOS 또는 Linux의 clang 필요.
 
 ## 빌드
 
@@ -84,21 +106,27 @@ rm -f webrtc-build/aar/webrtc-custom.aar
 - 결과: 실행 화면의 `webrtc-aar-<종류>` artifact, 7일 보관
   - `webrtc-custom-<종류>.aar`, SHA-256, ABI별 `args.gn`, 라이선스 고지
 - 설정: `args.gn` 기준. `release`는 `is_debug = false`로 변경
-- `use_libcxx_modules`는 이 리비전에 없는 설정이라 워크플로에서 제외
 - `app/libs/webrtc-custom.aar` 교체는 수동. 교체 전 실기기 통화 확인 필요
 
 ## 현재 AAR
 
+- 출처: [release 빌드](https://github.com/skt-dorandoran/frontend/actions/runs/52659361477), 커밋 `f755a147`
+- 크기: 76,309,673바이트. Git LFS는 쓰지 않으며 GitHub의 파일 제한은 100MB
+- 심볼이 포함된 파일. 앱을 빌드할 때 제거됨
+
 | 파일 | SHA-256 | build-id |
 | --- | --- | --- |
-| `webrtc-custom.aar` | `887c73455b7bb9586aefe5df5b01551b01546a5a9ba54290f3e25d430fdb39e9` | |
-| `classes.jar` | `a8eb11a817c1421f7901aec8901581e1a287e0e5c022086acb18702864085fa4` | |
-| `jni/arm64-v8a/libjingle_peerconnection_so.so` | `7257715a1447d1076617561b7dbdcc8227ee11fae59e2db374adbf8ff2ef7f61` | `673d2f137df6eb58` |
-| `jni/armeabi-v7a/libjingle_peerconnection_so.so` | `a5b5f126765e460a48e947b78945a54f8c818db9f3c4dbae7a0d8a8f65a8c35b` | `ce27c56c468d5d3e` |
-| `jni/x86_64/libjingle_peerconnection_so.so` | `2ac971156990f5609ecf47422d7091d0a57122006fb4717fb36f3c0f62bd79f3` | `dc2c9de86624f327` |
+| `webrtc-custom.aar` | `4e061edfa50a0fdc0992dc71ace2d941fcfa876f332bff63a662b338be4b16f5` | |
+| `classes.jar` | `6052811165c95159f7b409c9c0d6ae8ba1fb50dc1343cd39f9beb042bd116dd1` | |
+| `jni/arm64-v8a/libjingle_peerconnection_so.so` | `314348b7ca1c7631e90c26ae7b8927574943b66485c6a65921d83c47bf45ef83` | `97d2864430524489` |
+| `jni/armeabi-v7a/libjingle_peerconnection_so.so` | `c56951cbd7eea5b6bf1b82cea31c61d4bf60cd2bce450dbdb526dc285f4b5925` | `560e8766fce9637d` |
+| `jni/x86_64/libjingle_peerconnection_so.so` | `e8df4c77dfb013c0fbb1745dec4db696bb544f56e8083e4e240fb7d3e668bfb2` | `065ead1dd97a122e` |
 
-- 2026-02-19 빌드 결과물과 해시 일치
-- AAR 안의 `libtts_audio_injector_so.so`, `AudioSink.java`, `AudioTrack.java`, `org/`는 이전 빌드에서 남은 파일. 이 패치로는 생성되지 않으며 앱에서 불러오지 않음
+### debug 빌드와 다른 점
+
+- `RTC_DCHECK` 검사가 꺼짐. debug에서 앱이 종료되던 WebRTC 내부 오류가 release에서는 그대로 진행됨
+- 컴파일러 최적화 적용
+- 이전 AAR(2026-02-19)은 debug 빌드. 문제를 찾을 때는 같은 커밋의 [debug 빌드](https://github.com/skt-dorandoran/frontend/actions/runs/52659357597) 또는 새로 실행한 debug 빌드 사용
 
 ## 라이선스
 
