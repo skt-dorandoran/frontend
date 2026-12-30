@@ -76,6 +76,17 @@ rm -f webrtc-build/aar/webrtc-custom.aar
 - 결과: `webrtc-build/aar/webrtc-custom.aar`. 앱에 적용하려면 `app/libs`로 복사
 - 기존 AAR을 지우지 않으면 `zip`이 예전 파일을 그대로 남김
 
+## GitHub Actions로 빌드
+
+- 워크플로: [`webrtc-aar.yml`](../.github/workflows/webrtc-aar.yml)
+- 실행: Actions → `WebRTC AAR 빌드` → `Run workflow` → `debug` 또는 `release` 선택
+- 명령: `gh workflow run webrtc-aar.yml -f build_type=debug`
+- 결과: 실행 화면의 `webrtc-aar-<종류>` artifact, 7일 보관
+  - `webrtc-custom-<종류>.aar`, SHA-256, ABI별 `args.gn`, 라이선스 고지
+- 설정: `args.gn` 기준. `release`는 `is_debug = false`로 변경
+- `use_libcxx_modules`는 이 리비전에 없는 설정이라 워크플로에서 제외
+- `app/libs/webrtc-custom.aar` 교체는 수동. 교체 전 실기기 통화 확인 필요
+
 ## 현재 AAR
 
 | 파일 | SHA-256 | build-id |
