@@ -97,7 +97,7 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
         for (node in targets) {
             val layouts = mutableListOf<TextLayoutResult>()
             node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
-            if (layouts.any { it.hasVisualOverflow || (0 until it.lineCount).any(it::isLineEllipsized) }) {
+            if (layouts.any { it.isCut() }) {
                 problems += "cut,${node.label()}"
             }
             val clipped = node.boundsInRoot
@@ -116,6 +116,12 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
         }
         return problems
     }
+
+    /** hasVisualOverflow는 짧은 글자에서도 참이 되어 줄의 실제 폭과 높이로 판단한다. */
+    private fun TextLayoutResult.isCut(): Boolean =
+        multiParagraph.didExceedMaxLines ||
+            getLineBottom(lineCount - 1) > size.height + 1.5f ||
+            (0 until lineCount).any { isLineEllipsized(it) || getLineRight(it) - getLineLeft(it) > size.width + 1.5f }
 
     private fun SemanticsNode.label(): String {
         val text = config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }
