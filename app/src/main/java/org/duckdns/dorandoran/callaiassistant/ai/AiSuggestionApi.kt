@@ -143,7 +143,7 @@ object AiSuggestionApi {
                 responses = responses
             )
         } catch (e: Exception) {
-            Log.e(TAG, "generate-response exception: ${e.message}", e)
+            Log.e(TAG, "generate-response exception: ${e.javaClass.simpleName}")
             null
         }
     }
