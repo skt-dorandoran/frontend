@@ -1,10 +1,9 @@
 package org.duckdns.dorandoran.callaiassistant.webrtc
 
-import org.webrtc.audio.TtsAudioInjector
 import java.util.IdentityHashMap
 
 /**
- * 네이티브 마이크 음소거. 프로세스 전체에 하나뿐이므로 통화별 요청을 모아서 적용한다.
+ * TTS 믹서의 마이크 음소거. 프로세스 전체에 하나뿐이므로 통화별 요청을 모아서 적용한다.
  * 한 통화라도 음소거면 음소거하고, 통화가 없으면 음소거로 둔다.
  */
 class MicMuteGate(
@@ -37,13 +36,13 @@ class MicMuteGate(
     }
 
     companion object {
-        val shared = MicMuteGate(TtsAudioInjector::nativeSetMicMuted, TtsAudioInjector::nativeIsMicMuted)
+        val shared = MicMuteGate({ TtsMixerState.micMuted = it }, { TtsMixerState.micMuted })
     }
 }
 
 /**
  * 사용자 음소거와 에코 차단을 합쳐 마이크 송신 여부를 정한다.
- * TTS는 마이크와 같은 트랙으로 나가므로 트랙은 켜 두고 마이크 성분만 네이티브에서 제거한다.
+ * TTS는 마이크와 같은 트랙으로 나가므로 트랙은 켜 두고 마이크 성분만 믹서에서 제거한다.
  * 네이티브 음소거를 확인하지 못하면 트랙을 꺼서 마이크가 새지 않게 한다(이때는 TTS도 나가지 않음).
  */
 class MicTransmitControl(private val gate: MicMuteGate = MicMuteGate.shared) {

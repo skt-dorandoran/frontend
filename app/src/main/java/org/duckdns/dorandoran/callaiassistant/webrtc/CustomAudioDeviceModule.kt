@@ -14,13 +14,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.webrtc.audio.AudioDeviceModule
 import org.webrtc.audio.JavaAudioDeviceModule
-import org.webrtc.audio.TtsAudioInjector
 
 /**
- * Custom AudioDeviceModule: Native (C++) 레이어에서 마이크와 TTS를 믹싱
+ * Custom AudioDeviceModule: 녹음 버퍼가 WebRTC로 넘어가기 전에 마이크와 TTS를 믹싱
  * - 에코 캔슬러 활성화 유지
- * - TTS 음성을 Native 큐에 저장
- * - 마이크 샘플이 올 때마다 Native에서 믹싱
+ * - TTS 음성을 TtsPcmRing에 저장
+ * - 마이크 샘플이 올 때마다 AudioBufferCallback에서 믹싱
  */
 class CustomAudioDeviceModule private constructor(
     private val context: Context,
@@ -43,12 +42,8 @@ class CustomAudioDeviceModule private constructor(
         private val ttsQueueLock = Any()
         private var ttsInjectJob: Job? = null
         
-        init {
-            Log.i(TAG, "TtsAudioInjector ready")
-        }
-        
         /**
-         * TTS PCM 데이터 주입 (Float를 Short로 변환 후 Native로 전달)
+         * TTS PCM 데이터 주입 (Float를 Short로 변환 후 큐에 전달)
          */
         fun injectTtsPcm(samples: FloatArray, sampleRate: Int) {
             val ttsGain = 1.35f
@@ -103,24 +98,24 @@ class CustomAudioDeviceModule private constructor(
                 // 새 TTS가 시작되면 이전 잔여 큐는 비워 꼬임을 방지한다.
                 synchronized(ttsQueueLock) {
                     ensureActive()
-                    TtsAudioInjector.nativeClear()
+                    TtsMixerState.ring.clear()
                 }
 
-                // Push in paced 20ms chunks to avoid native queue overflow/drop.
+                // Push in paced 20ms chunks to avoid queue overflow/drop.
                 val chunkSamples = ((targetSampleRate * targetChannelCount) / 50).coerceAtLeast(1) // 20ms
                 val maxBufferedSamples = ((targetSampleRate * targetChannelCount) / 4).coerceAtLeast(chunkSamples) // 250ms
 
                 var offset = 0
                 var pushed = 0
                 while (offset < channelMatched.size) {
-                    while (TtsAudioInjector.nativeGetAvailable() > maxBufferedSamples) {
+                    while (TtsMixerState.ring.available > maxBufferedSamples) {
                         delay(5)
                     }
                     val len = minOf(chunkSamples, channelMatched.size - offset)
                     val chunk = channelMatched.copyOfRange(offset, offset + len)
                     synchronized(ttsQueueLock) {
                         ensureActive()
-                        TtsAudioInjector.nativePushPcm(chunk)
+                        TtsMixerState.ring.push(chunk)
                     }
                     offset += len
                     pushed += len
@@ -130,7 +125,7 @@ class CustomAudioDeviceModule private constructor(
                 Log.d(
                     TAG,
                     "✅ TTS PCM streamed: $pushed/${channelMatched.size} samples @${targetSampleRate}Hz ch=$targetChannelCount " +
-                        "(source=$sampleRate Hz, native queue=${TtsAudioInjector.nativeGetAvailable()})"
+                        "(source=$sampleRate Hz, queue=${TtsMixerState.ring.available})"
                 )
             }
         
@@ -163,11 +158,12 @@ class CustomAudioDeviceModule private constructor(
             synchronized(ttsQueueLock) {
                 ttsInjectJob?.cancel()
                 ttsInjectJob = null
-                TtsAudioInjector.nativeClear()
+                TtsMixerState.ring.clear()
             }
             Log.d(TAG, "TTS queue cleared (inject job canceled)")
         }
 
+        /** [listener]가 받는 data는 다음 호출에서 다시 쓰므로 콜백 안에서 처리하거나 복사한다. */
         fun setMicSamplesListener(
             listener: ((data: ByteArray, sampleRate: Int, channelCount: Int, bitsPerSample: Int) -> Unit)?
         ) {
@@ -204,20 +200,40 @@ class CustomAudioDeviceModule private constructor(
         }
         
         fun createAudioDeviceModule(): CustomAudioDeviceModule {
+            val capture = MicCaptureProcessor(TtsMicMixer(TtsMixerState.ring)) { TtsMixerState.micMuted }
             // JavaAudioDeviceModule 생성
             val javaAudioModule = JavaAudioDeviceModule.builder(context)
                 .setAudioSource(audioSource)
-                .setSamplesReadyCallback { samples ->
-                    val data = samples.data ?: return@setSamplesReadyCallback
-                    lastCaptureSampleRate = samples.sampleRate
-                    lastCaptureChannelCount = samples.channelCount.coerceAtLeast(1)
-                    micSamplesListener?.invoke(
-                        data,
-                        samples.sampleRate,
-                        samples.channelCount,
-                        if (samples.audioFormat == AudioFormat.ENCODING_PCM_16BIT) 16 else 0
+                // 트랙이 꺼져도 녹음을 멈추지 않는다. 녹음이 멈추면 TTS도 나가지 않는다.
+                .setStopRecordingOnMute(false)
+                .setAudioBufferCallback { buffer, audioFormat, channelCount, sampleRate, bytesRead, captureTimeNs ->
+                    lastCaptureSampleRate = sampleRate
+                    lastCaptureChannelCount = channelCount.coerceAtLeast(1)
+                    capture.process(
+                        buffer = buffer,
+                        isPcm16 = audioFormat == AudioFormat.ENCODING_PCM_16BIT,
+                        channels = channelCount,
+                        sampleRate = sampleRate,
+                        bytesRead = bytesRead,
+                        keepRaw = micSamplesListener != null
                     )
+                    captureTimeNs
                 }
+                // 버퍼를 WebRTC에 넘긴 뒤 호출된다. 송신이 늦어지지 않도록 STT 처리는 여기서 한다.
+                // samples에는 TTS가 섞여 있으므로 섞기 전에 복사한 원음을 쓴다.
+                .setSamplesReadyCallback { samples ->
+                    val raw = capture.takeRaw() ?: return@setSamplesReadyCallback
+                    micSamplesListener?.invoke(raw, samples.sampleRate, samples.channelCount, 16)
+                }
+                .setAudioRecordStateCallback(object : JavaAudioDeviceModule.AudioRecordStateCallback {
+                    // 녹음 스레드에서 첫 버퍼보다 먼저 호출된다. 이전 통화의 TTS와 믹서 상태를 비운다.
+                    override fun onWebRtcAudioRecordStart() {
+                        TtsMixerState.ring.clear()
+                        capture.reset()
+                    }
+
+                    override fun onWebRtcAudioRecordStop() = Unit
+                })
                 .setUseHardwareAcousticEchoCanceler(useHardwareAcousticEchoCanceler)
                 .setUseHardwareNoiseSuppressor(useHardwareNoiseSuppressor)
                 .setAudioRecordErrorCallback(object : JavaAudioDeviceModule.AudioRecordErrorCallback {

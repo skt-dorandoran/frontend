@@ -1,5 +1,7 @@
 # Custom WebRTC Android SDK 사용 가이드
 
+> 지금 앱은 공개 배포판과 `AudioBufferCallback`을 씁니다. 이 문서는 커스텀 빌드로 되돌릴 때 참고합니다.
+
 본 SDK는 표준 WebRTC에 **TTS 주입(Injection)** 및 **오디오 가로채기(STT용)** 기능이 추가된 커스텀 빌드 버전입니다.
 
 수정한 소스와 빌드 방법: [webrtc-patch](webrtc-patch/README.md)

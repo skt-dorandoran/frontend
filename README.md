@@ -66,7 +66,7 @@ flowchart LR
     A -->|WAV| W["WhisperX 서버<br/>(선택)"]
 ```
 
-내장 TTS는 sherpa-onnx로 기기 안에서 동작하고, 만든 음성은 커스텀 WebRTC가 마이크 소리와 섞어 상대방에게 보냅니다.
+내장 TTS는 sherpa-onnx로 기기 안에서 동작하고, 만든 음성은 앱이 WebRTC의 녹음 버퍼에서 마이크 소리와 섞어 상대방에게 보냅니다.
 
 | 경로 | 내용 |
 | --- | --- |
@@ -74,9 +74,9 @@ flowchart LR
 | `app/src/main/java/.../stt`, `tts` | 음성 인식과 음성 합성 |
 | `app/src/main/java/.../ai`, `voiceclone` | 추천 답변, 말 보정, 음성 클론 API |
 | `app/src/main/java/.../ui` | Compose 화면과 ViewModel |
-| `app/src/main/cpp` | 네이티브 오디오 믹서 (JNI). 지금은 커스텀 WebRTC가 믹싱하므로 앱에서 불러오지 않음 |
+| `app/src/main/cpp` | 네이티브 오디오 믹서 (JNI). 지금은 `webrtc/TtsMicMixer.kt`가 믹싱하므로 앱에서 불러오지 않음 |
 | `app/src/main/assets` | 음성 인식, 음성 합성 모델 |
-| `app/libs` | 커스텀 WebRTC, sherpa-onnx AAR |
+| `app/libs` | sherpa-onnx AAR, 이전에 쓰던 커스텀 WebRTC AAR |
 | `webrtc-build` | 커스텀 WebRTC 빌드에 쓴 도구와 결과물 |
 
 ## 빌드
@@ -225,10 +225,10 @@ RELEASE_KEY_ALIAS=tmate
 | AndroidX Core, Activity, Lifecycle, Navigation | 1.20.0, 1.13.1, 2.11.1, 2.10.2 | 앱 기반, 화면 이동 |
 | OkHttp | 4.12.1 | HTTP, WebSocket |
 | Kotlin Coroutines | 1.11.0 | 비동기 처리 |
-| WebRTC | 커스텀 빌드 (`webrtc-custom.aar`) | 통화, TTS 주입 |
+| [WebRTC](https://github.com/webrtc-sdk/android) | 144.7559.15 | 통화, TTS 주입 |
 | sherpa-onnx | 1.12.24 | 기기 내 음성 합성 |
 
-WebRTC는 TTS 주입 기능을 넣은 커스텀 빌드라 공개 배포판으로 바꾸면 동작하지 않습니다.
+TTS는 `AudioBufferCallback`으로 녹음 버퍼에 섞습니다. 이 기능이 있는 버전만 쓸 수 있습니다. 커스텀 빌드(`webrtc-custom.aar`, `webrtc-patch`)는 되돌릴 때를 위해 남겨 두었고 앱에는 들어가지 않습니다.
 
 ## 역할 분담
 
