@@ -86,7 +86,6 @@ class RealtimeTranscribeWsClient(
                         }
                     }
                     val initPayloadRaw = initPayload.toString()
-                    Log.d(tag, "Crisis/comprehension request init: $initPayloadRaw")
                     webSocket.send(initPayloadRaw)
                     Log.d(tag, "STT WS connected")
                 }
@@ -199,7 +198,6 @@ class RealtimeTranscribeWsClient(
                 )
                 "silence_detected" -> onSilenceDetected(data.optDouble("silenceDuration", 0.0))
                 "comprehension_check" -> {
-                    logComprehensionEvent(data)
                     onComprehension(
                         RealtimeComprehensionPayload(
                             status = data.optString("status", "ok"),
@@ -217,7 +215,6 @@ class RealtimeTranscribeWsClient(
                 else -> {
                     // 일부 이해실패 응답은 type 없이 status만 내려온다.
                     if (status.isNotBlank()) {
-                        logComprehensionEvent(data)
                         onComprehension(
                             RealtimeComprehensionPayload(
                                 status = status,
@@ -230,20 +227,9 @@ class RealtimeTranscribeWsClient(
                 }
             }
         } catch (e: Exception) {
-            Log.e(tag, "Failed to parse STT WS message", e)
+            // 예외 메시지에 자막 원문이 들어갈 수 있으므로 종류만 남긴다.
+            Log.e(tag, "Failed to parse STT WS message: ${e.javaClass.simpleName}")
         }
-    }
-
-    private fun logComprehensionEvent(data: JSONObject) {
-        val status = data.optString("status", "ok")
-        val failureCount = data.optInt("failureCount").takeIf { it >= 0 }
-        val threshold = data.optInt("threshold").takeIf { it >= 0 }
-        val enableAiCorrection = data.optBoolean("enableAiCorrection", false)
-        Log.d(
-            tag,
-            "Crisis/comprehension event: status=$status, failureCount=$failureCount, " +
-                "threshold=$threshold, enableAiCorrection=$enableAiCorrection"
-        )
     }
 
     private fun pcm16BytesToMonoShort(audioData: ByteArray, numberOfChannels: Int): ShortArray {

@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant.util
 
+import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.ContentObserver
@@ -15,6 +16,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+internal fun Context.hasPermission(permission: String): Boolean =
+    ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 
 object ContactLookupUtil {
     data class DisplayInfo(
@@ -35,11 +39,7 @@ object ContactLookupUtil {
 
     private fun getContactName(context: Context, rawNumber: String): String? {
         if (rawNumber.isBlank()) return null
-        val hasContactPermission = ContextCompat.checkSelfPermission(
-            context,
-            android.Manifest.permission.READ_CONTACTS
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!hasContactPermission) return null
+        if (!context.hasPermission(Manifest.permission.READ_CONTACTS)) return null
 
         val uri = ContactsContract.PhoneLookup.CONTENT_FILTER_URI.buildUpon()
             .appendPath(rawNumber)
@@ -63,6 +63,8 @@ object ContactLookupUtil {
 fun rememberContactsVersion(context: Context): Long {
     var version by remember { mutableLongStateOf(0L) }
     DisposableEffect(context) {
+        // 권한 없이 등록하면 SecurityException으로 통화 화면이 종료된다.
+        if (!context.hasPermission(Manifest.permission.READ_CONTACTS)) return@DisposableEffect onDispose {}
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
                 version = System.currentTimeMillis()
