@@ -7,8 +7,8 @@
 - 네이티브(C++) 레이어에서 믹싱 로직이 없으므로 TTS 음성이 상대방에게 전달되지 않음
 
 ## 커스텀 WebRTC에서 동작하는 핵심 변경점
-1. **AudioDeviceModule 커스텀 구현**
-   - 기존 JavaAudioDeviceModule 대신 C++/JNI/Java를 연결하는 CustomAudioDeviceModule 구현
+1. **AudioDeviceBuffer(C++) 수정** ([패치](webrtc-patch/README.md))
+   - 앱의 CustomAudioDeviceModule은 JavaAudioDeviceModule을 감싸 TTS를 네이티브 큐에 전달
    - 마이크 샘플과 TTS PCM 데이터를 네이티브 큐에서 합쳐서 믹싱
 
 2. **TTS PCM 큐 및 네이티브 믹싱 로직 추가**
@@ -30,7 +30,7 @@
 ## 결론
 - 커스텀 WebRTC는 네이티브 레이어에서 마이크와 TTS PCM을 실시간으로 합쳐서 송출하는 믹싱 로직이 추가됨
 - 기존 WebRTC는 마이크만 송출, 커스텀은 TTS까지 믹싱 가능
-- 핵심은 AudioDeviceModule 커스텀 구현 + JNI 네이티브 믹싱 + AAR 통합
+- 핵심은 AudioDeviceBuffer 수정 + JNI 네이티브 믹싱 + AAR 통합
 
 ---
 
