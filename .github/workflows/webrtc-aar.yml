@@ -58,7 +58,7 @@ jobs:
           nproc; free -h; df -h
           free_gb() { df --output=avail -BG / | tail -1 | tr -dc 0-9; }
           before=$(free_gb)
-          if [ "$before" -lt 60 ]; then
+          if [ "$before" -lt 40 ]; then
             sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
               /opt/hostedtoolcache/CodeQL /usr/share/swift
             df -h /
@@ -127,7 +127,9 @@ jobs:
           is_debug=true
           [ "$BUILD_TYPE" = release ] && is_debug=false
           mkdir -p out/aar
-          sed -e "s/^target_cpu = .*/target_cpu = \"$TARGET_CPU\"/" \
+          # use_libcxx_modules는 이 리비전에 없는 설정이다. 남겨 두면 gn desc 출력에 경고가 섞여 라이선스 생성이 실패한다.
+          sed -e "/^use_libcxx_modules = /d" \
+              -e "s/^target_cpu = .*/target_cpu = \"$TARGET_CPU\"/" \
               -e "s/^is_debug = .*/is_debug = $is_debug/" \
               "$GITHUB_WORKSPACE/repo/webrtc-patch/args.gn" > out/aar/args.gn
           grep -qx "target_cpu = \"$TARGET_CPU\"" out/aar/args.gn
