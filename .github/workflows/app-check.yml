@@ -1,0 +1,71 @@
+name: 앱 검사
+
+on:
+  pull_request:
+    branches: [develop]
+    paths-ignore:
+      - "**/*.md"
+      - LICENSE
+      - "icons/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # release 빌드 검사에만 쓰는 가짜 주소. 실제 서버 주소와 비밀 값은 쓰지 않는다.
+      API_BASE_URL: https://api.example.invalid
+      WS_BASE_URL: wss://api.example.invalid
+      SIGNALING_URL: wss://signaling.example.invalid
+    steps:
+      # webrtc-build(약 1.4GB)는 앱 빌드에 쓰지 않으므로 받지 않는다.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/webrtc-build/
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Android SDK 설치
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --install "platforms;android-37.1" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+
+      - name: 단위 테스트, lint, 빌드
+        run: ./gradlew --no-daemon --continue testDebugUnitTest lintDebug assembleDebug assembleRelease
+
+      - name: release APK의 보안 설정 확인
+        run: |
+          mkdir -p inspect
+          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print \
+            app/build/outputs/apk/release/app-release-unsigned.apk > inspect/release-manifest.xml
+          python3 .github/scripts/check_manifest.py inspect/release-manifest.xml | tee inspect/summary.txt
+          exit "${PIPESTATUS[0]}"
+
+      - name: 의존성 목록
+        run: ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath > inspect/dependencies.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: app-check
+          path: |
+            inspect/
+            app/build/reports/
+          retention-days: 7
