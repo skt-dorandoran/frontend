@@ -1,5 +1,10 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.Manifest
 import android.os.Bundle
 import android.telephony.SubscriptionManager
@@ -29,7 +34,6 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,12 +47,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import org.duckdns.dorandoran.callaiassistant.ui.components.CompactIconButton
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
 import org.duckdns.dorandoran.callaiassistant.util.extractPhoneDigits
 import org.duckdns.dorandoran.callaiassistant.util.formatPhoneNumberByRule
@@ -67,6 +74,7 @@ class MyPhoneNumberActivity : ComponentActivity() {
 @Composable
 private fun MyPhoneNumberContent(onBack: () -> Unit) {
     val context = LocalContext.current
+    val colors = LocalAppColors.current
     var inputNumber by remember { mutableStateOf(SettingsStore.getMyPhoneNumber(context)) }
 
     LaunchedEffect(Unit) {
@@ -88,12 +96,13 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = Color.White
+        color = colors.background
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
+                .statusBarsPadding()
+                .imePadding(),
             verticalArrangement = Arrangement.Top,
             horizontalAlignment = Alignment.Start
         ) {
@@ -104,14 +113,14 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
+                CompactIconButton(
                     onClick = { onBack() },
                     modifier = Modifier.size(24.dp)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "뒤로가기",
-                        tint = Color.Black
+                        tint = colors.textStrong
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
@@ -121,7 +130,7 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 18.sp
                     ),
-                    color = Color.Black
+                    color = colors.textStrong
                 )
             }
 
@@ -129,6 +138,8 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
                     .padding(horizontal = 24.dp)
             ) {
                 Spacer(modifier = Modifier.height(16.dp))
@@ -137,13 +148,13 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
                     text = "전화번호",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFF1A1A1A)
+                    color = colors.textItem
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = "숫자만 입력해주세요.",
                     fontSize = 13.sp,
-                    color = Color(0xFF999999)
+                    color = colors.textHint
                 )
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -151,9 +162,9 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
                 AndroidView(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp)
+                        .heightIn(min = 52.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFF5F5F5))
+                        .background(colors.phoneField)
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                     factory = { viewContext ->
                         val editText = EditText(viewContext)
@@ -162,7 +173,6 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
                         editText.setSelection(editText.text?.length ?: 0)
                         editText.background = null
                         editText.setSelectAllOnFocus(true)
-                        editText.setTextColor(android.graphics.Color.parseColor("#1A1A1A"))
                         editText.textSize = 16f
                         editText.addTextChangedListener(object : TextWatcher {
                             override fun afterTextChanged(s: Editable?) {
@@ -183,6 +193,7 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
                         editText
                     },
                     update = { editText ->
+                        editText.setTextColor(colors.textItem.toArgb())
                         val formatted = formatPhoneNumberForInput(inputNumber)
                         if (editText.text?.toString() != formatted) {
                             editText.setText(formatted)
@@ -198,10 +209,10 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
                     onClick = { saveAndClose() },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(52.dp),
+                        .heightIn(min = 52.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF4B7BF5)
+                        containerColor = colors.accentSave
                     ),
                     elevation = ButtonDefaults.buttonElevation(
                         defaultElevation = 0.dp,

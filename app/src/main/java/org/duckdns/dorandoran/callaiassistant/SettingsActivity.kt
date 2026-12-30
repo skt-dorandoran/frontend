@@ -30,6 +30,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.duckdns.dorandoran.callaiassistant.ui.components.CompactIconButton
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.auth.AuthState
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
@@ -121,7 +123,7 @@ private fun SettingsContent(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = Color.White
+        color = LocalAppColors.current.background
     ) {
         Column(
             modifier = Modifier
@@ -140,14 +142,14 @@ private fun SettingsContent(
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
+                CompactIconButton(
                     onClick = onBack,
                     modifier = Modifier.size(24.dp)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "뒤로가기",
-                        tint = Color.Black
+                        tint = LocalAppColors.current.textStrong
                     )
                 }
 
@@ -181,7 +183,7 @@ private fun SettingsContent(
                 Text(
                     text = "통화 중 입력하는 텍스트를 보기 편한 크기로 설정해요",
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        color = Color(0xFF888888),
+                        color = LocalAppColors.current.textDescription,
                         fontSize = previewFontSize, // 동적 폰트 크기 적용
                         fontWeight = FontWeight.Normal
                     ),
@@ -198,8 +200,8 @@ private fun SettingsContent(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(text = "A", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.Black)
-                    Text(text = "A", fontSize = 20.sp, fontWeight = FontWeight.Medium, color = Color.Black)
+                    Text(text = "A", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = LocalAppColors.current.textStrong)
+                    Text(text = "A", fontSize = 20.sp, fontWeight = FontWeight.Medium, color = LocalAppColors.current.textStrong)
                 }
 
                 Spacer(modifier = Modifier.height(0.dp))
@@ -237,7 +239,7 @@ private fun SettingsContent(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(1.dp)
-                                    .background(Color(0xFFE0E0E0)) // 연한 회색 트랙
+                                    .background(LocalAppColors.current.track) // 연한 회색 트랙
                             )
 
                             // (2) 세로 구분선 (Ticks) - 양쪽 끝과 가운데
@@ -250,21 +252,21 @@ private fun SettingsContent(
                                     modifier = Modifier
                                         .width(1.dp)
                                         .height(12.dp) // 트랙보다 길게 설정
-                                        .background(Color(0xFFE0E0E0))
+                                        .background(LocalAppColors.current.track)
                                 )
                                 // 중간점 Tick
                                 Box(
                                     modifier = Modifier
                                         .width(1.dp)
                                         .height(12.dp)
-                                        .background(Color(0xFFE0E0E0))
+                                        .background(LocalAppColors.current.track)
                                 )
                                 // 끝점 Tick
                                 Box(
                                     modifier = Modifier
                                         .width(1.dp)
                                         .height(12.dp)
-                                        .background(Color(0xFFE0E0E0))
+                                        .background(LocalAppColors.current.track)
                                 )
                             }
                         }
@@ -353,7 +355,7 @@ private fun SettingsContent(
 private fun SettingsDivider() {
     HorizontalDivider(
         thickness = 1.dp,
-        color = Color(0xFFF0F0F0),
+        color = LocalAppColors.current.divider,
         modifier = Modifier.padding(horizontal = 0.dp)
     )
 }
@@ -388,7 +390,7 @@ private fun SettingsMenuRow(
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = titleFontWeight,
                     fontSize = titleFontSize,
-                    color = Color.Black
+                    color = LocalAppColors.current.textStrong
                 )
             )
             if (description != null) {
@@ -396,7 +398,7 @@ private fun SettingsMenuRow(
                 Text(
                     text = description,
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        color = Color(0xFF999999),
+                        color = LocalAppColors.current.textHint,
                         fontSize = 13.sp,
                         fontWeight = descriptionFontWeight ?: FontWeight.Normal
                     ),
@@ -410,7 +412,7 @@ private fun SettingsMenuRow(
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
-            tint = Color(0xFFD0D0D0),
+            tint = LocalAppColors.current.chevron,
             modifier = Modifier.size(24.dp)
         )
     }
@@ -419,6 +421,7 @@ private fun SettingsMenuRow(
 @Composable
 private fun Modifier.verticalScrollbar(scrollState: ScrollState): Modifier {
     val density = LocalDensity.current
+    val scrollbarColor = LocalAppColors.current.scrollbar
     val thumbWidthPx = with(density) { 3.dp.toPx() }
     val endPaddingPx = with(density) { 6.dp.toPx() }
     val minThumbHeightPx = with(density) { 36.dp.toPx() }
@@ -437,7 +440,7 @@ private fun Modifier.verticalScrollbar(scrollState: ScrollState): Modifier {
         val progress = (scrollState.value.toFloat() / max.toFloat()).coerceIn(0f, 1f)
 
         drawRoundRect(
-            color = Color(0x664A4A4A),
+            color = scrollbarColor,
             topLeft = Offset(
                 x = size.width - thumbWidthPx - endPaddingPx,
                 y = travel * progress
@@ -477,14 +480,14 @@ private fun SettingsToggleRow(
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.sp,
-                    color = Color.Black
+                    color = LocalAppColors.current.textStrong
                 )
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = description,
                 style = MaterialTheme.typography.bodyMedium.copy(
-                    color = Color(0xFF999999),
+                    color = LocalAppColors.current.textHint,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Normal
                 ),
@@ -497,8 +500,8 @@ private fun SettingsToggleRow(
         FilledSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            checkedTrackColor = Color(0xFF537CEC),
-            uncheckedTrackColor = Color(0xFFE0E0E0)
+            checkedTrackColor = LocalAppColors.current.accentSettings,
+            uncheckedTrackColor = LocalAppColors.current.track
         )
     }
 }

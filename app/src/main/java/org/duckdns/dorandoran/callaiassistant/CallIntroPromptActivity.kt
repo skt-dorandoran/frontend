@@ -1,5 +1,7 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.union
 import android.os.Bundle
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
@@ -26,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.imePadding
+import org.duckdns.dorandoran.callaiassistant.ui.components.CompactIconButton
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
 import org.duckdns.dorandoran.callaiassistant.ui.components.FilledSwitch
 
@@ -69,7 +72,7 @@ private fun CallIntroPromptContent(
     val context = androidx.compose.ui.platform.LocalContext.current
     var enabled by remember { mutableStateOf(SettingsStore.isCallIntroPromptEnabled(context)) }
     var selectedStyle by remember { mutableStateOf(SettingsStore.getCallIntroPromptStyle(context)) }
-    val primaryBlue = Color(0xFF537CEC)
+    val primaryBlue = LocalAppColors.current.accentSettings
     var customPrompt by remember { mutableStateOf(SettingsStore.getCallIntroPromptCustom(context)) }
 
     LaunchedEffect(enabled) {
@@ -87,14 +90,14 @@ private fun CallIntroPromptContent(
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = Color.White
+        color = LocalAppColors.current.background
     ) {
         androidx.compose.foundation.lazy.LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
             horizontalAlignment = Alignment.Start,
-            contentPadding = WindowInsets.ime.asPaddingValues()
+            contentPadding = WindowInsets.ime.union(WindowInsets.navigationBars).asPaddingValues()
         ) {
             item {
                 Row(
@@ -103,14 +106,14 @@ private fun CallIntroPromptContent(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
+                    CompactIconButton(
                         onClick = onBack,
                         modifier = Modifier.size(24.dp)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = "뒤로가기",
-                            tint = Color.Black
+                            tint = LocalAppColors.current.textStrong
                         )
                     }
 
@@ -143,7 +146,7 @@ private fun CallIntroPromptContent(
                             checked = enabled,
                             onCheckedChange = { enabled = it },
                             checkedTrackColor = primaryBlue,
-                            uncheckedTrackColor = Color(0xFFE0E0E0)
+                            uncheckedTrackColor = LocalAppColors.current.track
                         )
                     }
 
@@ -151,7 +154,7 @@ private fun CallIntroPromptContent(
                     Text(
                         text = "통화 시작 전, 상대방에게 AI 음성 변환 서비스를 사용 중임을 미리 안내하여 원활한 소통을 돕습니다.",
                         style = MaterialTheme.typography.bodyMedium.copy(
-                            color = Color(0xFF888888),
+                            color = LocalAppColors.current.textDescription,
                             fontSize = 13.sp
                         ),
                         lineHeight = 20.sp
@@ -167,7 +170,7 @@ private fun CallIntroPromptContent(
                                 lineHeight = 20.8.sp,
                                 fontFamily = FontFamily(Font(R.font.pretendard)),
                                 fontWeight = FontWeight.Normal,
-                                color = Color(0xFF202020)
+                                color = LocalAppColors.current.textSection
                             )
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -248,7 +251,7 @@ private fun PromptStyleOption(
                     lineHeight = 20.8.sp,
                     fontFamily = FontFamily(Font(R.font.pretendard)),
                     fontWeight = FontWeight.Normal,
-                    color = Color(0xFF808080)
+                    color = LocalAppColors.current.textOption
                 )
             )
             Spacer(modifier = Modifier.height(4.dp))
@@ -259,7 +262,7 @@ private fun PromptStyleOption(
                     lineHeight = 20.8.sp,
                     fontFamily = FontFamily(Font(R.font.pretendard)),
                     fontWeight = FontWeight.Normal,
-                    color = Color(0xFF000000)
+                    color = LocalAppColors.current.textStrong
                 )
             )
         }
@@ -271,13 +274,13 @@ private fun PromptSelectionCircle(
     selected: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val ringColor = if (selected) Color(0xFF537CEC) else Color(0xFFD9D9D9)
+    val ringColor = if (selected) LocalAppColors.current.accentSettings else LocalAppColors.current.optionOff
 
     Box(
         modifier = modifier
             .size(18.dp)
             .clip(CircleShape)
-            .background(Color.White)
+            .background(LocalAppColors.current.background)
             .border(width = 4.5.dp, color = ringColor, shape = CircleShape)
     )
 }

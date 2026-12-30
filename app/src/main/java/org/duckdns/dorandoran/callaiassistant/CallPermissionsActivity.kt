@@ -1,5 +1,8 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -19,6 +22,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.duckdns.dorandoran.callaiassistant.ui.components.CompactIconButton
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
 
 class CallPermissionsActivity : ComponentActivity() {
@@ -28,7 +33,7 @@ class CallPermissionsActivity : ComponentActivity() {
             CallaiassistantTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = Color.White
+                    color = LocalAppColors.current.background
                 ) {
                     val context = this@CallPermissionsActivity
                     Column(
@@ -43,14 +48,14 @@ class CallPermissionsActivity : ComponentActivity() {
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(
+                            CompactIconButton(
                                 onClick = { finish() },
                                 modifier = Modifier.size(24.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                                     contentDescription = "뒤로가기",
-                                    tint = Color.Black
+                                    tint = LocalAppColors.current.textStrong
                                 )
                             }
                             Spacer(modifier = Modifier.width(8.dp))
@@ -60,14 +65,17 @@ class CallPermissionsActivity : ComponentActivity() {
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 18.sp
                                 ),
-                                color = Color.Black
+                                color = LocalAppColors.current.textStrong
                             )
                         }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
                         Column(
-                            modifier = Modifier.padding(horizontal = 24.dp)
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 24.dp)
                         ) {
                             PermissionRow(
                                 icon = Icons.Default.Mic,
@@ -96,8 +104,6 @@ class CallPermissionsActivity : ComponentActivity() {
                             )
                         }
 
-                        Spacer(modifier = Modifier.weight(1f))
-
                         Button(
                             onClick = {
                                 val intent = Intent(
@@ -109,10 +115,10 @@ class CallPermissionsActivity : ComponentActivity() {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 24.dp, vertical = 16.dp)
-                                .height(52.dp),
+                                .heightIn(min = 52.dp),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFF4263EA)
+                                containerColor = LocalAppColors.current.accentPermission
                             )
                         ) {
                             Text(
@@ -143,7 +149,7 @@ private fun PermissionRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = Color(0xFF4263EA),
+            tint = LocalAppColors.current.accentPermission,
             modifier = Modifier.size(24.dp)
         )
 
@@ -154,13 +160,13 @@ private fun PermissionRow(
                 text = title,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color(0xFF1A1A1A)
+                color = LocalAppColors.current.textItem
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = description,
                 fontSize = 13.sp,
-                color = Color(0xFF888888),
+                color = LocalAppColors.current.textDescription,
                 lineHeight = 18.sp
             )
         }

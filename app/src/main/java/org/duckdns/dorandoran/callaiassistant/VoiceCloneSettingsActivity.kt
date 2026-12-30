@@ -1,5 +1,8 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
@@ -23,6 +26,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.duckdns.dorandoran.callaiassistant.ui.components.CompactIconButton
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.auth.AuthState
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
@@ -78,7 +83,7 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
     val currentTrained by rememberUpdatedState(isVoiceTrained)
 
     // 시안의 파란색 (약간의 보라빛이 도는 파랑)
-    val primaryBlue = Color(0xFF537CEC)
+    val primaryBlue = LocalAppColors.current.accentSettings
 
     LaunchedEffect(isVoiceCloneEnabled) {
         SettingsStore.setVoiceCloneEnabled(context, isVoiceCloneEnabled)
@@ -115,7 +120,7 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = Color.White
+        color = LocalAppColors.current.background
     ) {
         Column(
             modifier = Modifier
@@ -130,14 +135,14 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
+                CompactIconButton(
                     onClick = { handleBack() },
                     modifier = Modifier.size(24.dp)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = "뒤로가기",
-                        tint = Color.Black
+                        tint = LocalAppColors.current.textStrong
                     )
                 }
                 Spacer(modifier = Modifier.width(8.dp))
@@ -153,6 +158,8 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
                     .padding(horizontal = 24.dp)
             ) {
                 Spacer(modifier = Modifier.height(24.dp))
@@ -176,7 +183,7 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                             isVoiceCloneEnabled = checked
                         },
                         checkedTrackColor = primaryBlue,
-                        uncheckedTrackColor = Color(0xFFE0E0E0)
+                        uncheckedTrackColor = LocalAppColors.current.track
                     )
                 }
 
@@ -186,7 +193,7 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                 Text(
                     text = "활성화하면 통화 중에 입력한 문장을 AI가 내 목소리로 대신전달해요",
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        color = Color(0xFF888888),
+                        color = LocalAppColors.current.textDescription,
                         fontSize = 14.sp
                     ),
                     lineHeight = 20.sp
@@ -195,7 +202,7 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                 Text(
                     text = "처음 한 번, AI 학습을 위해 약 10초 정도 음성 녹음이 필요해요",
                     style = MaterialTheme.typography.bodyMedium.copy(
-                        color = Color(0xFF888888),
+                        color = LocalAppColors.current.textDescription,
                         fontSize = 14.sp
                     ),
                     lineHeight = 20.sp
@@ -206,7 +213,7 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = "이 기기에서 만든 음성 모델이 아니어서 쓸 수 없어요. 목소리를 다시 학습할 때까지 기본 목소리로 전달해요.",
-                        color = Color(0xFFD32F2F),
+                        color = LocalAppColors.current.textError,
                         fontSize = 14.sp,
                         lineHeight = 20.sp
                     )
@@ -223,10 +230,10 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                         if (isModelCreating) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 CircularProgressIndicator()
-                                Text("음성 클론 모델 생성중입니다", color = Color.Gray)
+                                Text("음성 클론 모델 생성중입니다", color = LocalAppColors.current.textDescription)
                                 Spacer(modifier = Modifier.height(8.dp))
                                 if (modelCreateError != null) {
-                                    Text(modelCreateError!!, color = Color.Red)
+                                    Text(modelCreateError!!, color = LocalAppColors.current.textFailure)
                                 }
                             }
                         }
@@ -268,7 +275,7 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                                         startTraining()
                                     },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = Color(0xFF537CEC), // 파란색
+                                        containerColor = LocalAppColors.current.accentSettings,
                                         contentColor = Color.White
                                     ),
                                     shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
