@@ -1,6 +1,11 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import org.duckdns.dorandoran.callaiassistant.ui.components.TopBottomLayout
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.TextAutoSize
 import android.media.MediaPlayer
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.voiceclone.WavUtil
 import android.media.MediaExtractor
 import android.media.MediaFormat
@@ -75,6 +80,7 @@ import org.duckdns.dorandoran.callaiassistant.auth.AiNotice
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import java.io.File
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceRecorder
 import org.duckdns.dorandoran.callaiassistant.voiceclone.AudioMergeUtil
@@ -97,6 +103,7 @@ class VoiceTrainingActivity : ComponentActivity() {
 
 @Composable
 private fun VoiceTrainingScreen(onClose: () -> Unit) {
+    val colors = LocalAppColors.current
     val coroutineScope = rememberCoroutineScope()
     val context = LocalContext.current
     // 학습 상태 관리 변수 추가
@@ -147,18 +154,16 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
             .background(
                 Brush.linearGradient(
                     colorStops = arrayOf(
-                        0.0f to ComposeColor(0xCCA371FE),
-                        0.58f to ComposeColor(0xFF74A5FA),
-                        1.0f to ComposeColor(0xFF74A5FA)
+                        0.0f to colors.trainingStart,
+                        0.58f to colors.trainingEnd,
+                        1.0f to colors.trainingEnd
                     )
                 )
             )
     } else {
         Modifier
             .fillMaxSize()
-            .background(
-                ComposeColor.White
-            )
+            .background(colors.background)
     }
 
     Box(
@@ -217,178 +222,193 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "닫기",
-                        tint = ComposeColor.Black,
+                        tint = if (isTrainingStarted && trainingStep < 4) colors.trainingClose else colors.textStrong,
                         modifier = Modifier.size(30.dp)
                     )
                 }
             }
 
             if (!isTrainingStarted) {
-                Spacer(modifier = Modifier.weight(0.35f))
-
-                // 그라데이션 원형 (보라 → 민트, 좌하 → 우상)
-                Box(
+                BoxWithConstraints(
                     modifier = Modifier
-                        .size(290.dp)
-                        .background(
-                            brush = Brush.linearGradient(
-                                colorStops = arrayOf(
-                                    0.0f to ComposeColor(0xFFA962FF),
-                                    0.85f to ComposeColor(0xFF5DEECB)
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    // 화면이 낮으면 버튼과 여백을 뺀 높이에 맞춰 원을 줄인다.
+                    val buttonHeight = with(LocalDensity.current) { maxOf(48.dp, 24.sp.toDp() + 16.dp) }
+                    val circleSize = (maxHeight - buttonHeight - 48.dp).coerceIn(120.dp, 290.dp)
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Spacer(modifier = Modifier.weight(0.35f))
+
+                        // 그라데이션 원형 (보라 → 민트, 좌하 → 우상)
+                        Box(
+                            modifier = Modifier
+                                .size(circleSize)
+                                .background(
+                                    brush = Brush.linearGradient(
+                                        colorStops = arrayOf(
+                                            0.0f to colors.brandStart,
+                                            0.85f to colors.brandEnd
+                                        ),
+                                        start = androidx.compose.ui.geometry.Offset(
+                                            0f,
+                                            Float.POSITIVE_INFINITY
+                                        ),
+                                        end = androidx.compose.ui.geometry.Offset(
+                                            Float.POSITIVE_INFINITY,
+                                            0f
+                                        )
+                                    ),
+                                    shape = CircleShape
                                 ),
-                                start = androidx.compose.ui.geometry.Offset(
-                                    0f,
-                                    Float.POSITIVE_INFINITY
-                                ),
-                                end = androidx.compose.ui.geometry.Offset(
-                                    Float.POSITIVE_INFINITY,
-                                    0f
-                                )
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "말하기 어려운 순간에도\n내 목소리는 그대로.",
+                                fontSize = 28.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ComposeColor.White,
+                                textAlign = TextAlign.Center,
+                                lineHeight = 38.sp,
+                                maxLines = 2,
+                                autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 28.sp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.weight(1f))
+
+                        // CTA 버튼
+                        Button(
+                            onClick = {
+                                trainingStep = 0
+                                isTrainingStarted = true
+                            },
+                            shape = RoundedCornerShape(40.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accentTraining
                             ),
-                            shape = CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "말하기 어려운 순간에도\n내 목소리는 그대로.",
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ComposeColor.White,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 38.sp
-                    )
-                }
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (voiceIdState != null) "내 목소리 다시 학습" else "내 목소리 학습 시작",
+                                    color = ComposeColor.White,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 17.sp
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                    contentDescription = null,
+                                    tint = ComposeColor.White,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
 
-                Spacer(modifier = Modifier.weight(1f))
-
-                // CTA 버튼
-                Button(
-                    onClick = {
-                        trainingStep = 0
-                        isTrainingStarted = true
-                    },
-                    shape = RoundedCornerShape(40.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = ComposeColor(0xFF4A7BF7)
-                    ),
-                    modifier = Modifier.height(48.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = if (voiceIdState != null) "내 목소리 다시 학습" else "내 목소리 학습 시작",
-                            color = ComposeColor.White,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 17.sp
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                            contentDescription = null,
-                            tint = ComposeColor.White,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Spacer(modifier = Modifier.height(32.dp))
                     }
                 }
-
-                Spacer(modifier = Modifier.height(32.dp))
             } else {
                 // ── 학습 시작 화면 (피그마 디자인) ──
                 if (trainingStep == 0) {
                     // 안내 문장 페이지에서 '다음' 버튼 노출
-                    Box(
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 100.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            // 흰색 원형 아이콘 (반투명 배경 + 테두리)
-                            Box(
-                                modifier = Modifier
-                                    .size(72.dp)
-                                    .graphicsLayer {
-                                        val scale = if (isTrainingStarted) pulseScale else 1f
-                                        scaleX = scale
-                                        scaleY = scale
-                                    }
-                                    .background(
-                                        color = ComposeColor.White.copy(alpha = pulseAlpha),
-                                        shape = CircleShape
-                                    )
-                                    .border(
-                                        width = 1.5.dp,
-                                        color = ComposeColor.White.copy(alpha = pulseAlpha + 0.18f),
-                                        shape = CircleShape
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .background(
-                                            color = ComposeColor.White,
-                                            shape = CircleShape
-                                        )
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(32.dp))
-
+                    TopBottomLayout(
+                        topPadding = 100.dp,
+                        bottomPadding = 62.dp,
+                        modifier = Modifier.fillMaxSize(),
+                        top = {
                             Column(
-                                modifier = Modifier.height(136.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                // 메인 타이틀
-                                Text(
-                                    text = "안내 문장을\n편하게 읽어주세요",
-                                    fontSize = 25.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ComposeColor.White,
-                                    textAlign = TextAlign.Center,
-                                    lineHeight = 32.sp
-                                )
+                                // 흰색 원형 아이콘 (반투명 배경 + 테두리)
+                                Box(
+                                    modifier = Modifier
+                                        .size(72.dp)
+                                        .graphicsLayer {
+                                            val scale = if (isTrainingStarted) pulseScale else 1f
+                                            scaleX = scale
+                                            scaleY = scale
+                                        }
+                                        .background(
+                                            color = ComposeColor.White.copy(alpha = pulseAlpha),
+                                            shape = CircleShape
+                                        )
+                                        .border(
+                                            width = 1.5.dp,
+                                            color = ComposeColor.White.copy(alpha = pulseAlpha + 0.18f),
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .background(
+                                                color = ComposeColor.White,
+                                                shape = CircleShape
+                                            )
+                                    )
+                                }
 
-                                Spacer(modifier = Modifier.height(16.dp))
+                                Spacer(modifier = Modifier.height(32.dp))
 
-                                // 부제
-                                Text(
-                                    text = "내 목소리를 학습하고 있어요\n평소 말하듯 편하게 읽어주세요",
-                                    fontSize = 15.sp,
-                                    color = ComposeColor.White.copy(alpha = 0.7f),
-                                    textAlign = TextAlign.Center,
-                                    lineHeight = 20.sp,
-                                    minLines = 2
-                                )
-                            }
-                        }
-                        // 안내문장 하단에 '다음' 버튼 노출
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 62.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Button(
-                                onClick = { trainingStep = 1 },
-                                shape = RoundedCornerShape(40.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = ComposeColor(0xFF4A7BF7)
-                                ),
-                                modifier = Modifier.height(48.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(
+                                    modifier = Modifier.heightIn(min = 136.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    // 메인 타이틀
                                     Text(
-                                        text = "다음 →",
+                                        text = "안내 문장을\n편하게 읽어주세요",
+                                        fontSize = 25.sp,
+                                        fontWeight = FontWeight.Bold,
                                         color = ComposeColor.White,
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 17.sp
+                                        textAlign = TextAlign.Center,
+                                        lineHeight = 32.sp
+                                    )
+
+                                    Spacer(modifier = Modifier.height(16.dp))
+
+                                    // 부제
+                                    Text(
+                                        text = "내 목소리를 학습하고 있어요\n평소 말하듯 편하게 읽어주세요",
+                                        fontSize = 15.sp,
+                                        color = ComposeColor.White.copy(alpha = 0.7f),
+                                        textAlign = TextAlign.Center,
+                                        lineHeight = 20.sp,
+                                        minLines = 2
                                     )
                                 }
                             }
+                        },
+                        // 안내문장 하단에 '다음' 버튼 노출
+                        bottom = {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Button(
+                                    onClick = { trainingStep = 1 },
+                                    shape = RoundedCornerShape(40.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = colors.accentTraining
+                                    ),
+                                    modifier = Modifier.heightIn(min = 48.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "다음 →",
+                                            color = ComposeColor.White,
+                                            fontWeight = FontWeight.Medium,
+                                            fontSize = 17.sp
+                                        )
+                                    }
+                                }
+                            }
                         }
-                    }
+                    )
                 } else if (trainingStep == 4) {
                     // 4단계 진입 시 MediaExtractor+MediaMuxer로 m4a 파일 합치고 자동 재생 및 모델 학습
                     LaunchedEffect(trainingStep) {
@@ -452,136 +472,136 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                             }
                         }
                     }
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 100.dp)
-                                .size(290.dp)
-                                .background(
-                                    brush = Brush.linearGradient(
-                                        colorStops = arrayOf(
-                                            0.0f to ComposeColor(0xFFA962FF),
-                                            0.85f to ComposeColor(0xFF5DEECB)
-                                        ),
-                                        start = androidx.compose.ui.geometry.Offset(
-                                            0f,
-                                            Float.POSITIVE_INFINITY
-                                        ),
-                                        end = androidx.compose.ui.geometry.Offset(
-                                            Float.POSITIVE_INFINITY,
-                                            0f
-                                        )
-                                    ),
-                                    shape = CircleShape
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (trainingError == null) "목소리 녹음이\n완료됐어요." else "목소리를\n등록하지 못했어요.",
-                                fontSize = 28.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = ComposeColor.White,
-                                textAlign = TextAlign.Center,
-                                lineHeight = 38.sp
-                            )
-                        }
-
-                        Text(
-                            text = trainingError ?: "등록이 끝나면 알림으로 알려드려요.\n설정 화면에서 언제든 다시 녹음하거나 끌 수 있어요.",
-                            fontSize = 15.sp,
-                            color = ComposeColor.Black,
-                            textAlign = TextAlign.Center,
-                            lineHeight = 22.sp,
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(bottom = 160.dp)
-                        )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 100.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            // 흰색 원형 아이콘 (반투명 배경 + 테두리)
+                    TopBottomLayout(
+                        topPadding = 100.dp,
+                        bottomPadding = 160.dp,
+                        modifier = Modifier.fillMaxSize(),
+                        top = {
                             Box(
                                 modifier = Modifier
-                                    .size(72.dp)
-                                    .graphicsLayer {
-                                        val scale = if (isTrainingStarted) pulseScale else 1f
-                                        scaleX = scale
-                                        scaleY = scale
-                                    }
+                                    .size(290.dp)
                                     .background(
-                                        color = ComposeColor.White.copy(alpha = pulseAlpha),
-                                        shape = CircleShape
-                                    )
-                                    .border(
-                                        width = 1.5.dp,
-                                        color = ComposeColor.White.copy(alpha = pulseAlpha + 0.18f),
+                                        brush = Brush.linearGradient(
+                                            colorStops = arrayOf(
+                                                0.0f to colors.brandStart,
+                                                0.85f to colors.brandEnd
+                                            ),
+                                            start = androidx.compose.ui.geometry.Offset(
+                                                0f,
+                                                Float.POSITIVE_INFINITY
+                                            ),
+                                            end = androidx.compose.ui.geometry.Offset(
+                                                Float.POSITIVE_INFINITY,
+                                                0f
+                                            )
+                                        ),
                                         shape = CircleShape
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .background(
-                                            color = ComposeColor.White,
-                                            shape = CircleShape
-                                        )
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(32.dp))
-
-                            Column(
-                                modifier = Modifier.height(136.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                // 메인 타이틀
                                 Text(
-                                    text = when (trainingStep) {
-                                        0 -> "안내 문장을\n편하게 읽어주세요"
-                                        1 -> "“오늘 날씨는 맑고\n기분이 좋습니다.”"
-                                        2 -> "“서울 지하철은\n노선이 매우 복잡합니다.”"
-                                        else -> "“빨간 사과와\n파란 포도를 함께 샀습니다.”"
-                                    },
-                                    fontSize = 25.sp,
+                                    text = if (trainingError == null) "목소리 녹음이\n완료됐어요." else "목소리를\n등록하지 못했어요.",
+                                    fontSize = 28.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = ComposeColor.White,
                                     textAlign = TextAlign.Center,
-                                    lineHeight = 32.sp
-                                )
-
-                                Spacer(modifier = Modifier.height(16.dp))
-
-                                // 부제
-                                Text(
-                                    text = when (trainingStep) {
-                                        0 -> "내 목소리를 학습하고 있어요\n평소 말하듯 편하게 읽어주세요"
-                                        1 -> "위 문장을 평소 말하듯\n편하게 읽어주세요"
-                                        else -> "실수해도 다시 녹음할 수 있어요."
-                                    },
-                                    fontSize = 15.sp,
-                                    color = ComposeColor.White.copy(alpha = 0.7f),
-                                    textAlign = TextAlign.Center,
-                                    lineHeight = 20.sp,
-                                    minLines = 2
+                                    lineHeight = 38.sp,
+                                    maxLines = 2,
+                                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 28.sp)
                                 )
                             }
+                        },
+                        bottom = {
+                            Text(
+                                text = trainingError ?: "등록이 끝나면 알림으로 알려드려요.\n설정 화면에서 언제든 다시 녹음하거나 끌 수 있어요.",
+                                fontSize = 15.sp,
+                                color = colors.textStrong,
+                                textAlign = TextAlign.Center,
+                                lineHeight = 22.sp
+                            )
                         }
-                        // 1~3페이지: 녹음 상태에 따라 버튼 UI/동작 분기
-                        if (trainingStep in 1..3) {
+                    )
+                } else {
+                    TopBottomLayout(
+                        topPadding = 100.dp,
+                        bottomPadding = 62.dp,
+                        modifier = Modifier.fillMaxSize(),
+                        top = {
                             Column(
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = 62.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                // 흰색 원형 아이콘 (반투명 배경 + 테두리)
+                                Box(
+                                    modifier = Modifier
+                                        .size(72.dp)
+                                        .graphicsLayer {
+                                            val scale = if (isTrainingStarted) pulseScale else 1f
+                                            scaleX = scale
+                                            scaleY = scale
+                                        }
+                                        .background(
+                                            color = ComposeColor.White.copy(alpha = pulseAlpha),
+                                            shape = CircleShape
+                                        )
+                                        .border(
+                                            width = 1.5.dp,
+                                            color = ComposeColor.White.copy(alpha = pulseAlpha + 0.18f),
+                                            shape = CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .background(
+                                                color = ComposeColor.White,
+                                                shape = CircleShape
+                                            )
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(32.dp))
+
+                                Column(
+                                    modifier = Modifier.heightIn(min = 136.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    // 메인 타이틀
+                                    Text(
+                                        text = when (trainingStep) {
+                                            0 -> "안내 문장을\n편하게 읽어주세요"
+                                            1 -> "“오늘 날씨는 맑고\n기분이 좋습니다.”"
+                                            2 -> "“서울 지하철은\n노선이 매우 복잡합니다.”"
+                                            else -> "“빨간 사과와\n파란 포도를 함께 샀습니다.”"
+                                        },
+                                        fontSize = 25.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ComposeColor.White,
+                                        textAlign = TextAlign.Center,
+                                        lineHeight = 32.sp
+                                    )
+
+                                    Spacer(modifier = Modifier.height(16.dp))
+
+                                    // 부제
+                                    Text(
+                                        text = when (trainingStep) {
+                                            0 -> "내 목소리를 학습하고 있어요\n평소 말하듯 편하게 읽어주세요"
+                                            1 -> "위 문장을 평소 말하듯\n편하게 읽어주세요"
+                                            else -> "실수해도 다시 녹음할 수 있어요."
+                                        },
+                                        fontSize = 15.sp,
+                                        color = ComposeColor.White.copy(alpha = 0.7f),
+                                        textAlign = TextAlign.Center,
+                                        lineHeight = 20.sp,
+                                        minLines = 2
+                                    )
+                                }
+                            }
+                        },
+                        // 1~3페이지: 녹음 상태에 따라 버튼 UI/동작 분기
+                        bottom = {
+                            Column(
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 if (!isRecording && recordedFilePath == null) {
@@ -663,9 +683,9 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                         onClick = { trainingStep += 1; recordedFilePath = null },
                                         shape = RoundedCornerShape(40.dp),
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = ComposeColor(0xFF4A7BF7)
+                                            containerColor = colors.accentTraining
                                         ),
-                                        modifier = Modifier.height(48.dp)
+                                        modifier = Modifier.heightIn(min = 48.dp)
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
@@ -712,7 +732,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                 }
                             }
                         }
-                    }
+                    )
                 }
             }
         }
