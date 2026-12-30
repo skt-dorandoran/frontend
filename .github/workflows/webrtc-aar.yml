@@ -1,10 +1,6 @@
 name: WebRTC AAR 빌드
 
 on:
-  # 시험용. 병합 전에 제거한다.
-  push:
-    branches: [feature/webrtc-ci-build]
-    paths: [.github/workflows/webrtc-aar.yml]
   workflow_dispatch:
     inputs:
       build_type:
@@ -17,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: webrtc-aar-${{ github.ref }}-${{ inputs.build_type || 'debug' }}
+  group: webrtc-aar-${{ github.ref }}-${{ inputs.build_type }}
   cancel-in-progress: false
 
 env:
@@ -26,7 +22,7 @@ env:
   DEPOT_TOOLS_REVISION: 6c6a6572eb0e27efd41f8724b4631ac2aa9df460
   DEPOT_TOOLS_UPDATE: "0"
   DEPOT_TOOLS_METRICS: "0"
-  BUILD_TYPE: ${{ inputs.build_type || 'debug' }}
+  BUILD_TYPE: ${{ inputs.build_type }}
 
 defaults:
   run:
@@ -37,7 +33,7 @@ jobs:
     name: ${{ matrix.abi }}
     if: github.repository == 'skt-dorandoran/frontend'
     runs-on: ubuntu-24.04
-    timeout-minutes: 340
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
