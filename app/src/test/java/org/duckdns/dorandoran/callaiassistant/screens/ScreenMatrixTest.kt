@@ -49,7 +49,7 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
     @Test
     fun draw() {
         val case = screenCases.first { it.name == screen }
-        RuntimeEnvironment.setQualifiers("${sizes.getValue(size)}-$theme")
+        RuntimeEnvironment.setQualifiers(sizes.getValue(size).format(theme))
         RuntimeEnvironment.setFontScale(font)
         case.prepare(ApplicationProvider.getApplicationContext())
 
@@ -132,15 +132,15 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
 
     companion object {
         private val sizes = linkedMapOf(
-            "320x640" to "w320dp-h640dp-port-480dpi",
-            "360x640" to "w360dp-h640dp-port-320dpi",
-            "360x780" to "w360dp-h780dp-port-480dpi",
-            "393x852" to "w393dp-h852dp-port-440dpi",
-            "412x915" to "w412dp-h915dp-port-420dpi",
-            "673x841" to "w673dp-h841dp-port-420dpi",
-            "800x1280" to "w800dp-h1280dp-port-240dpi",
-            "1280x800" to "w1280dp-h800dp-land-240dpi",
-            "412x400" to "w412dp-h400dp-land-420dpi"
+            "320x640" to "w320dp-h640dp-port-%s-480dpi",
+            "360x640" to "w360dp-h640dp-port-%s-320dpi",
+            "360x780" to "w360dp-h780dp-port-%s-480dpi",
+            "393x852" to "w393dp-h852dp-port-%s-440dpi",
+            "412x915" to "w412dp-h915dp-port-%s-420dpi",
+            "673x841" to "w673dp-h841dp-port-%s-420dpi",
+            "800x1280" to "w800dp-h1280dp-port-%s-240dpi",
+            "1280x800" to "w1280dp-h800dp-land-%s-240dpi",
+            "412x400" to "w412dp-h400dp-land-%s-420dpi"
         )
         private val darkSizes = setOf("320x640", "360x780", "412x915", "673x841", "1280x800")
 
