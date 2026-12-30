@@ -1,0 +1,236 @@
+name: WebRTC AAR 빌드
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 빌드 종류
+        type: choice
+        options: [debug, release]
+        default: debug
+
+permissions:
+  contents: read
+
+concurrency:
+  group: webrtc-aar-${{ github.ref }}-${{ inputs.build_type }}
+  cancel-in-progress: false
+
+env:
+  WEBRTC_REVISION: 66fb2492586d8bf74550541513bc7cc0e7b4c80b
+  # 위 리비전의 DEPS에 적힌 depot_tools
+  DEPOT_TOOLS_REVISION: 6c6a6572eb0e27efd41f8724b4631ac2aa9df460
+  DEPOT_TOOLS_UPDATE: "0"
+  DEPOT_TOOLS_METRICS: "0"
+  BUILD_TYPE: ${{ inputs.build_type }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: ${{ matrix.abi }}
+    if: github.repository == 'skt-dorandoran/frontend'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, cpu: arm64 }
+          - { abi: armeabi-v7a, cpu: arm }
+          - { abi: x86_64, cpu: x64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: repo
+          filter: blob:none
+          sparse-checkout: webrtc-patch
+          persist-credentials: false
+
+      - name: 러너 사양 확인과 공간 확보
+        run: |
+          nproc; free -h; df -h
+          free_gb() { df --output=avail -BG / | tail -1 | tr -dc 0-9; }
+          before=$(free_gb)
+          if [ "$before" -lt 40 ]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup \
+              /opt/hostedtoolcache/CodeQL /usr/share/swift
+            df -h /
+          fi
+          {
+            echo "### ${{ matrix.abi }} ($BUILD_TYPE)"
+            echo "- 러너: $(nproc)코어, 메모리 $(free -h | awk '/^Mem/ {print $2}')"
+            echo "- 여유 디스크: ${before}G, 정리 후 $(free_gb)G"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 소스 받기
+        run: |
+          fetch_commit() { # <폴더> <주소> <커밋>
+            git init -q "$1"
+            git -C "$1" remote add origin "$2"
+            for i in 1 2 3 4; do
+              git -C "$1" fetch -q --depth 1 origin "$3" && break
+              [ "$i" -lt 4 ] || return 1
+              sleep $((i * 30))
+            done
+            git -C "$1" checkout -q --detach FETCH_HEAD
+            [ "$(git -C "$1" rev-parse HEAD)" = "$3" ]
+          }
+          fetch_commit depot_tools https://chromium.googlesource.com/chromium/tools/depot_tools.git "$DEPOT_TOOLS_REVISION"
+          echo "$GITHUB_WORKSPACE/depot_tools" >> "$GITHUB_PATH"
+          export PATH="$GITHUB_WORKSPACE/depot_tools:$PATH"
+          (cd depot_tools && ./ensure_bootstrap)
+
+          mkdir webrtc
+          fetch_commit webrtc/src https://webrtc.googlesource.com/src.git "$WEBRTC_REVISION"
+          git -C webrtc/src apply --check "$GITHUB_WORKSPACE/repo/webrtc-patch/webrtc-custom.patch"
+
+          cd webrtc
+          cat > .gclient <<'GCLIENT'
+          solutions = [{
+            "name": "src",
+            "url": "https://webrtc.googlesource.com/src.git",
+            "deps_file": "DEPS",
+            "managed": False,
+            "custom_deps": {},
+          }]
+          target_os = ["android"]
+          GCLIENT
+          for i in 1 2 3; do
+            gclient sync --no-history --shallow --jobs 8 && break
+            [ "$i" -lt 3 ] || exit 1
+            sleep $((i * 60))
+          done
+          [ "$(git -C src rev-parse HEAD)" = "$WEBRTC_REVISION" ]
+          echo "- 소스 크기: $(du -sh . | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
+          df -h /
+
+      - name: 패치 적용
+        working-directory: webrtc/src
+        run: |
+          patch="$GITHUB_WORKSPACE/repo/webrtc-patch/webrtc-custom.patch"
+          git apply --check "$patch"
+          git apply "$patch"
+          git status --short
+
+      - name: 빌드
+        working-directory: webrtc/src
+        env:
+          TARGET_CPU: ${{ matrix.cpu }}
+        run: |
+          is_debug=true
+          [ "$BUILD_TYPE" = release ] && is_debug=false
+          mkdir -p out/aar
+          # use_libcxx_modules는 이 리비전에 없는 설정이다. 남겨 두면 gn desc 출력에 경고가 섞여 라이선스 생성이 실패한다.
+          sed -e "/^use_libcxx_modules = /d" \
+              -e "s/^target_cpu = .*/target_cpu = \"$TARGET_CPU\"/" \
+              -e "s/^is_debug = .*/is_debug = $is_debug/" \
+              "$GITHUB_WORKSPACE/repo/webrtc-patch/args.gn" > out/aar/args.gn
+          grep -qx "target_cpu = \"$TARGET_CPU\"" out/aar/args.gn
+          grep -qx "is_debug = $is_debug" out/aar/args.gn
+          cat out/aar/args.gn
+          gn gen out/aar
+          start=$SECONDS
+          ninja -C out/aar sdk/android:libwebrtc sdk/android:libjingle_peerconnection_so
+          echo "- 컴파일: $(((SECONDS - start) / 60))분" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 결과 모으기
+        working-directory: webrtc/src
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          out="$GITHUB_WORKSPACE/result"
+          mkdir -p "$out/jni/$ABI" "$out/licenses" "$out/args"
+          # 기존 AAR과 같이 심볼이 남아 있는 파일을 쓴다. 앱을 빌드할 때 제거된다.
+          cp out/aar/lib.unstripped/libjingle_peerconnection_so.so "$out/jni/$ABI/"
+          cp out/aar/lib.java/sdk/android/libwebrtc.jar "$out/classes.jar"
+          cp sdk/android/AndroidManifest.xml "$out/"
+          cp out/aar/args.gn "$out/args/$ABI.gn"
+          vpython3 tools_webrtc/libs/generate_licenses.py \
+            --target sdk/android:libwebrtc --target sdk/android:libjingle_peerconnection_so \
+            "$out/licenses" "$PWD/out/aar"
+          mv "$out/licenses/LICENSE.md" "$out/licenses/LICENSE.$ABI.md"
+          cp LICENSE "$out/licenses/LICENSE.webrtc"
+          cp PATENTS "$out/licenses/PATENTS.webrtc"
+
+      - name: 디스크 사용량
+        if: always()
+        run: |
+          df -h
+          {
+            echo "- 빌드 폴더: $(du -sh webrtc/src/out 2>/dev/null | cut -f1)"
+            echo "- 종료 시 디스크: $(df -h / | awk 'NR==2 {print $3 " 사용, " $4 " 여유"}')"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: abi-${{ matrix.abi }}-${{ env.BUILD_TYPE }}
+          path: result/
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    name: AAR 묶기
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: abi-*-${{ env.BUILD_TYPE }}
+          path: abi
+
+      - name: AAR 묶기
+        run: |
+          shopt -s nullglob
+          mkdir -p aar dist/licenses dist/args
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            dir="abi/abi-$abi-$BUILD_TYPE"
+            cp -r "$dir/jni" aar/
+            cp "$dir"/licenses/* dist/licenses/
+            cp "$dir"/args/* dist/args/
+            cmp "$dir/AndroidManifest.xml" abi/abi-arm64-v8a-$BUILD_TYPE/AndroidManifest.xml
+            cmp "$dir/classes.jar" abi/abi-arm64-v8a-$BUILD_TYPE/classes.jar \
+              || echo "::warning::$abi의 classes.jar가 arm64-v8a와 다릅니다."
+          done
+          cp abi/abi-arm64-v8a-$BUILD_TYPE/{classes.jar,AndroidManifest.xml} aar/
+          find aar -exec touch -d '2026-01-01T00:00:00Z' {} +
+          name="webrtc-custom-$BUILD_TYPE.aar"
+          (cd aar && find AndroidManifest.xml classes.jar jni -type f | LC_ALL=C sort | TZ=UTC zip -X -q "../dist/$name" -@)
+          (cd dist && sha256sum "$name" > "$name.sha256")
+          (cd aar && find . -type f -printf '%P\n' | LC_ALL=C sort | xargs sha256sum) > dist/contents.sha256
+
+      - name: AAR 확인
+        run: |
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            so="aar/jni/$abi/libjingle_peerconnection_so.so"
+            readelf --dyn-syms -W "$so" | awk '$7 != "UND" {print $8}' > symbols.txt
+            for name in JNI_OnLoad \
+              Java_org_webrtc_audio_TtsAudioInjector_native{PushPcm,GetAvailable,Clear} \
+              Java_org_webrtc_AudioTrack_native{AddSink,RemoveSink,WrapSink,FreeSink}; do
+              grep -qx "$name" symbols.txt || { echo "::error::$abi: $name 심볼 없음"; exit 1; }
+            done
+            [ "$abi" = armeabi-v7a ] && continue
+            readelf -lW "$so" | awk '$1 == "LOAD" {n++; if ($NF != "0x4000") bad = 1} END {exit bad || !n}' \
+              || { echo "::error::$abi: 16KB 정렬 아님"; exit 1; }
+          done
+          unzip -l aar/classes.jar > classes.txt
+          for name in org/webrtc/AudioSink org/webrtc/AudioTrack org/webrtc/audio/TtsAudioInjector; do
+            grep -q "$name.class" classes.txt || { echo "::error::$name 클래스 없음"; exit 1; }
+          done
+          {
+            echo "### AAR ($BUILD_TYPE)"
+            echo '```'
+            cat dist/*.aar.sha256 dist/contents.sha256
+            unzip -lv dist/*.aar
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: webrtc-aar-${{ env.BUILD_TYPE }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
