@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import org.duckdns.dorandoran.callaiassistant.stt.SherpaOnnxSttManager
 import org.duckdns.dorandoran.callaiassistant.tts.TtsManager
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
+import org.duckdns.dorandoran.callaiassistant.util.AudioTempFiles
 import org.duckdns.dorandoran.callaiassistant.webrtc.CallSignalingManager
 import java.io.File
 
@@ -20,6 +21,7 @@ class CallApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AudioTempFiles.clearStale(cacheDir)
         ApiClient.init(this)
         ApiClient.refreshTokenIfNeeded()
         prewarmScope.launch {

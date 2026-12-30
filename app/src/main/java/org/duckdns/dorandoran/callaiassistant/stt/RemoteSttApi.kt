@@ -49,7 +49,7 @@ object RemoteSttApi {
                 json.optString("text").trim().ifBlank { null }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "recognize exception: ${e.message}")
+            Log.w(TAG, "recognize exception: ${e.javaClass.simpleName}")
             null
         }
     }

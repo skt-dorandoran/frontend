@@ -55,6 +55,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +80,7 @@ import kotlinx.coroutines.delay
 import org.duckdns.dorandoran.callaiassistant.auth.AiNotice
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
+import org.duckdns.dorandoran.callaiassistant.util.AudioTempFiles
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import java.io.File
@@ -116,11 +118,12 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
         // 4단계: ffmpeg 합치기/재생 관련 상태
         var isMerged by remember { mutableStateOf(false) }
         var isPlaying by remember { mutableStateOf(false) }
-        val mergedFile = File(context.cacheDir, "voice_merged.m4a")
+        val trainingDir = remember { AudioTempFiles.createTrainingDir(context.cacheDir) }
+        val mergedFile = File(trainingDir, "voice_merged.m4a")
         val audioFiles = listOf(
-            File(context.cacheDir, "voice_step1.m4a"),
-            File(context.cacheDir, "voice_step2.m4a"),
-            File(context.cacheDir, "voice_step3.m4a")
+            File(trainingDir, "voice_step1.m4a"),
+            File(trainingDir, "voice_step2.m4a"),
+            File(trainingDir, "voice_step3.m4a")
         )
         var audioPlayer: MediaPlayer? by remember { mutableStateOf(null) }
     val pulseTransition = rememberInfiniteTransition(label = "voiceTrainingPulse")
@@ -147,6 +150,14 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
     var isRecording by remember { mutableStateOf(false) }
     var recordedFilePath by remember { mutableStateOf<String?>(null) }
     val recorder = remember { mutableStateOf<org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceRecorder?>(null) }
+
+    // 화면을 닫으면 녹음을 멈추고 목소리 원본을 지운다.
+    DisposableEffect(Unit) {
+        onDispose {
+            recorder.value?.stop()
+            trainingDir.deleteRecursively()
+        }
+    }
 
     val boxModifier = if (isTrainingStarted && trainingStep < 4) {
         Modifier
@@ -617,7 +628,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                     IconButton(
                                         onClick = {
                                             // 녹음 시작
-                                            val file = File(context.cacheDir, "voice_step${trainingStep}.m4a")
+                                            val file = File(trainingDir, "voice_step${trainingStep}.m4a")
                                             val rec = org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceRecorder(context, file)
                                             rec.start()
                                             recorder.value = rec
@@ -655,7 +666,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                             // 녹음 완료
                                             val saved = recorder.value?.stop() == true
                                             recordedFilePath = if (saved) {
-                                                File(context.cacheDir, "voice_step${trainingStep}.m4a").path
+                                                File(trainingDir, "voice_step${trainingStep}.m4a").path
                                             } else {
                                                 null
                                             }
@@ -708,7 +719,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                         onClick = {
                                             // 기존 파일 삭제 및 녹음 재시작
                                             recordedFilePath?.let { File(it).delete() }
-                                            val file = File(context.cacheDir, "voice_step${trainingStep}.m4a")
+                                            val file = File(trainingDir, "voice_step${trainingStep}.m4a")
                                             val rec = org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceRecorder(context, file)
                                             rec.start()
                                             recorder.value = rec

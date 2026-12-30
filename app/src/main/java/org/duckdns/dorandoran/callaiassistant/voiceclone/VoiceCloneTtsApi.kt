@@ -51,7 +51,7 @@ object VoiceCloneTtsApi {
             ApiClient.auth.report(AiNotice.VOICE_RETRAIN_REQUIRED)
             null
         } catch (e: Exception) {
-            Log.e(TAG, "VoiceClone TTS API 예외: ${e.message}", e)
+            Log.e(TAG, "VoiceClone TTS API 예외: ${e.javaClass.simpleName}")
             null
         }
     }
