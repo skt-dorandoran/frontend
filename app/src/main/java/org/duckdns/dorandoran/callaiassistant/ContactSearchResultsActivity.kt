@@ -42,6 +42,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.data.CallLogRepository
 import org.duckdns.dorandoran.callaiassistant.data.CallLogRepository.ContactMatch
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
@@ -166,7 +167,7 @@ private fun ContactResultItem(
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = buildHighlightedNumber(contact.number, queryDigits),
+            text = buildHighlightedNumber(contact.number, queryDigits, LocalAppColors.current.textMatch),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -174,7 +175,7 @@ private fun ContactResultItem(
     }
 }
 
-private fun buildHighlightedNumber(text: String, queryDigits: String): AnnotatedString {
+private fun buildHighlightedNumber(text: String, queryDigits: String, matchColor: Color): AnnotatedString {
     if (queryDigits.isBlank()) return AnnotatedString(text)
     val digitsOnly = text.filter { it.isDigit() }
     val startIndex = digitsOnly.indexOf(queryDigits)
@@ -187,7 +188,7 @@ private fun buildHighlightedNumber(text: String, queryDigits: String): Annotated
             val isDigit = ch.isDigit()
             val inMatch = isDigit && digitIndex in startIndex until endIndex
             if (inMatch) {
-                pushStyle(SpanStyle(color = Color(0xFF2E7D32)))
+                pushStyle(SpanStyle(color = matchColor))
                 append(ch)
                 pop()
             } else {

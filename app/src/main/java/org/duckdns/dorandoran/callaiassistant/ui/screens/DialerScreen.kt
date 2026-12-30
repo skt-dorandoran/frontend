@@ -1,5 +1,13 @@
 package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.components.keyTextSize
+import org.duckdns.dorandoran.callaiassistant.ui.components.keypadFit
+import org.duckdns.dorandoran.callaiassistant.ui.components.KeypadFit
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,6 +46,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.media.AudioManager
 import android.media.ToneGenerator
+import org.duckdns.dorandoran.callaiassistant.ui.components.compactClickable
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.R
 import org.duckdns.dorandoran.callaiassistant.data.CallLogRepository
 import org.duckdns.dorandoran.callaiassistant.data.CallLogRepository.ContactMatch
@@ -65,6 +75,7 @@ fun DialerScreen(
         )
     }
     val context = LocalContext.current
+    val colors = LocalAppColors.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val contactsVersion = rememberContactsVersion(context)
     var resumeTick by remember { mutableLongStateOf(0L) }
@@ -131,303 +142,322 @@ fun DialerScreen(
         }
     }
 
-    Column(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.White)
-            .padding(top = 28.dp, bottom = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .background(colors.background)
     ) {
-        // 1. 헤더 (고정) - 피그마 치수인 289dp로 복구 완료
-        Row(
-            modifier = Modifier
-                .width(headerWidth)
-                .height(43.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "T.mate",
-                style = TextStyle(
-                    fontSize = 30.sp,
-                    fontFamily = pretendardFont,
-                    fontWeight = FontWeight(700),
-                    color = Color(0xFF1D1D1F)
-                )
-            )
-            // IconButton의 기본 패딩이 레이아웃을 왜곡하는 것을 막기 위해 Box로 교체
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .clickable { onOpenSettings() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.setting),
-                    contentDescription = "설정",
-                    tint = Color(0xFF323683),
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-        }
-
-        // 2 & 3. 번호 표시 및 검색 결과
+        val density = LocalDensity.current
+        val headerHeight = with(density) { maxOf(43.dp, 36.sp.toDp()) }
+        val numberHeight = with(density) { maxOf(44.dp, 34.sp.toDp()) }
+        // 위아래 여백, 헤더, 번호, 검색 결과, 통화 버튼, 탭을 뺀 높이가 키패드와 그 둘레 간격의 몫이다.
+        val keypadArea = maxHeight - 52.dp - headerHeight - numberHeight - 60.dp - 73.dp - 47.dp
+        val gapScale = ((keypadArea - 228.dp) / 159.dp).coerceIn(0f, 1f)
+        fun gap(normal: Dp) = 8.dp + (normal - 8.dp) * gapScale
+        val gaps = gap(24.dp) + gap(18.dp) + gap(24.dp)
+        val fit = keypadFit(keypadArea - gaps, density.fontScale)
+        val needsScroll = keypadArea < KeypadFit.MinHeight + 24.dp
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = if (showLastCalledNumber && effectiveLastCalledNumber != null) {
-                    formatPhoneNumber(effectiveLastCalledNumber.orEmpty())
-                } else if (phoneNumber.isBlank()) {
-                    ""
-                } else {
-                    formatPhoneNumber(phoneNumber)
-                },
-                style = TextStyle(
-                    fontSize = 28.sp,
-                    lineHeight = 22.sp,
-                    fontFamily = pretendardFont,
-                    fontWeight = FontWeight(900),
-                    color = Color(0xFF000000),
-                    textAlign = TextAlign.Center,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .wrapContentHeight(Alignment.CenterVertically)
-            )
-
-            if (!showLastCalledNumber && effectiveLastCalledNumber != null && phoneNumber.isBlank()) {
-                Text(
-                    text = "마지막 통화: ${formatPhoneNumber(effectiveLastCalledNumber)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (contactMatches.isNotEmpty()) {
-                    val match = contactMatches.first()
-                    TextButton(onClick = { onCallStarted(match.number) }) {
-                        Text(
-                            text = "${match.name} ",
-                            style = TextStyle(
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF1D1D1F)
-                            )
-                        )
-                        Text(
-                            text = buildHighlightedNumber(
-                                formatPhoneNumber(match.number),
-                                phoneNumber.filter { it.isDigit() }
-                            ),
-                            style = TextStyle(
-                                fontSize = 14.sp,
-                                color = Color.Gray
-                            )
-                        )
-                    }
-                } else if (contactTotalCount > 0) {
-                    TextButton(onClick = { onOpenContactSearch(phoneNumber) }) {
-                        Text("검색 결과 ${contactTotalCount}건 보기 >")
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // 4. 키패드
-        Column(
-            modifier = Modifier
-                .width(keypadWidth)
-                .offset(y = 2.dp)
-                .wrapContentHeight(),
-            verticalArrangement = Arrangement.spacedBy(19.dp),
+                .fillMaxSize()
+                .then(if (needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .padding(top = 28.dp, bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            val dialPad = listOf(
-                listOf(DialPadKey("1", "ㄱㅋ", ".QZ"), DialPadKey("2", "ㄴ", "ABC"), DialPadKey("3", "ㄷㅌ", "DEF")),
-                listOf(DialPadKey("4", "ㄹ", "GHI"), DialPadKey("5", "ㅁ", "JKL"), DialPadKey("6", "ㅂㅍ", "NMO")),
-                listOf(DialPadKey("7", "ㅅ", "PRS"), DialPadKey("8", "ㅇ", "TUV"), DialPadKey("9", "ㅈㅊ", "WXY")),
-                listOf(DialPadKey("*", ",", ""), DialPadKey("0", "ㅎ", "+"), DialPadKey("#", ";", ""))
-            )
-
-            dialPad.forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    row.forEachIndexed { index, key ->
-                        val horizontalShift = when (index) {
-                            0 -> -keypadColumnShift
-                            2 -> keypadColumnShift
-                            else -> 0.dp
-                        }
-
-                        DialPadButton(
-                            digit = key.digit,
-                            hangul = key.hangul,
-                            latin = key.latin,
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(66.dp)
-                                .offset(x = horizontalShift),
-                            onClick = {
-                                materializeLastCalledIfNeeded()
-                                if (key.digit.length == 1) {
-                                    digitToTone(key.digit[0])?.let { tone ->
-                                        try { toneGenerator.startTone(tone, 120) } catch (_: Throwable) {}
-                                    }
-                                }
-                                if (phoneNumber.length < 11) {
-                                    phoneNumber += key.digit
-                                }
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(18.dp))
-
-        // 5. 하단 영역 (통화 버튼 + 토글 바)
-        Column(
-            modifier = Modifier.offset(y = 2.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
+            // 1. 헤더 (고정) - 피그마 치수인 289dp로 복구 완료
             Row(
-                modifier = Modifier.width(271.dp),
+                modifier = Modifier
+                    .width(headerWidth)
+                    .height(headerHeight),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Spacer(modifier = Modifier.size(72.dp))
-
-                CallButton(
-                    onClick = {
-                        when {
-                            phoneNumber.isBlank() && effectiveLastCalledNumber != null && !showLastCalledNumber -> {
-                                showLastCalledNumber = true
-                            }
-                            showLastCalledNumber && effectiveLastCalledNumber != null -> {
-                                onCallStarted(effectiveLastCalledNumber)
-                                showLastCalledNumber = false
-                            }
-                            phoneNumber.isNotBlank() -> {
-                                onCallStarted(phoneNumber)
-                            }
-                        }
-                    }
+                Text(
+                    text = "T.mate",
+                    style = TextStyle(
+                        fontSize = 30.sp,
+                        fontFamily = pretendardFont,
+                        fontWeight = FontWeight(700),
+                        color = colors.textTitle
+                    )
                 )
-
-                if (phoneNumber.isNotEmpty() || showLastCalledNumber) {
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .combinedClickable(
-                                onClick = {
-                                    if (showLastCalledNumber) {
-                                        val last = materializeLastCalledIfNeeded()
-                                        if (last.isNotEmpty()) {
-                                            phoneNumber = last.dropLast(1)
-                                        }
-                                    } else if (phoneNumber.isNotEmpty()) {
-                                        phoneNumber = phoneNumber.dropLast(1)
-                                    }
-                                },
-                                onLongClick = {
-                                    phoneNumber = ""
-                                    showLastCalledNumber = false
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.backspace),
-                            contentDescription = "삭제",
-                            tint = Color.Unspecified
-                        )
-                    }
-                } else {
-                    Spacer(modifier = Modifier.size(72.dp))
+                // IconButton의 기본 패딩이 레이아웃을 왜곡하는 것을 막기 위해 Box로 교체
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .compactClickable(onClick = onOpenSettings),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.setting),
+                        contentDescription = "설정",
+                        tint = colors.textBrand,
+                        modifier = Modifier.size(24.dp)
+                    )
                 }
             }
 
-            // (2) 하단 토글 바
-            Box(
+            // 2 & 3. 번호 표시 및 검색 결과
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp),
-                contentAlignment = Alignment.Center
+                    .then(if (needsScroll) Modifier else Modifier.weight(1f)),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                Row(
+                Text(
+                    text = if (showLastCalledNumber && effectiveLastCalledNumber != null) {
+                        formatPhoneNumber(effectiveLastCalledNumber.orEmpty())
+                    } else if (phoneNumber.isBlank()) {
+                        ""
+                    } else {
+                        formatPhoneNumber(phoneNumber)
+                    },
+                    maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 28.sp),
+                    style = TextStyle(
+                        fontSize = 28.sp,
+                        lineHeight = 22.sp,
+                        fontFamily = pretendardFont,
+                        fontWeight = FontWeight(900),
+                        color = colors.textStrong,
+                        textAlign = TextAlign.Center,
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(47.dp)
-                        .background(color = Color(0xFFF4F5F8), shape = RoundedCornerShape(size = 23.dp))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .heightIn(min = 44.dp)
+                        .wrapContentHeight(Alignment.CenterVertically)
+                )
+
+                if (!showLastCalledNumber && effectiveLastCalledNumber != null && phoneNumber.isBlank()) {
+                    Text(
+                        text = "마지막 통화: ${formatPhoneNumber(effectiveLastCalledNumber)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 60.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (contactMatches.isNotEmpty()) {
+                        val match = contactMatches.first()
+                        TextButton(onClick = { onCallStarted(match.number) }) {
+                            Text(
+                                text = "${match.name} ",
+                                style = TextStyle(
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = colors.textTitle
+                                )
+                            )
+                            Text(
+                                text = buildHighlightedNumber(
+                                    formatPhoneNumber(match.number),
+                                    phoneNumber.filter { it.isDigit() },
+                                    colors.textMatch
+                                ),
+                                style = TextStyle(
+                                    fontSize = 14.sp,
+                                    color = colors.textDescription
+                                )
+                            )
+                        }
+                    } else if (contactTotalCount > 0) {
+                        TextButton(onClick = { onOpenContactSearch(phoneNumber) }) {
+                            Text("검색 결과 ${contactTotalCount}건 보기 >")
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(gap(24.dp)))
+
+            // 4. 키패드
+            Column(
+                modifier = Modifier
+                    .width(keypadWidth)
+                    .offset(y = 2.dp)
+                    .wrapContentHeight(),
+                verticalArrangement = Arrangement.spacedBy(fit.gap),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                val dialPad = listOf(
+                    listOf(DialPadKey("1", "ㄱㅋ", ".QZ"), DialPadKey("2", "ㄴ", "ABC"), DialPadKey("3", "ㄷㅌ", "DEF")),
+                    listOf(DialPadKey("4", "ㄹ", "GHI"), DialPadKey("5", "ㅁ", "JKL"), DialPadKey("6", "ㅂㅍ", "NMO")),
+                    listOf(DialPadKey("7", "ㅅ", "PRS"), DialPadKey("8", "ㅇ", "TUV"), DialPadKey("9", "ㅈㅊ", "WXY")),
+                    listOf(DialPadKey("*", ",", ""), DialPadKey("0", "ㅎ", "+"), DialPadKey("#", ";", ""))
+                )
+
+                dialPad.forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        row.forEachIndexed { index, key ->
+                            val horizontalShift = when (index) {
+                                0 -> -keypadColumnShift
+                                2 -> keypadColumnShift
+                                else -> 0.dp
+                            }
+
+                            DialPadButton(
+                                digit = key.digit,
+                                hangul = key.hangul,
+                                latin = key.latin,
+                                fit = fit,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(66.dp * fit.scale)
+                                    .offset(x = horizontalShift),
+                                onClick = {
+                                    materializeLastCalledIfNeeded()
+                                    if (key.digit.length == 1) {
+                                        digitToTone(key.digit[0])?.let { tone ->
+                                            try { toneGenerator.startTone(tone, 120) } catch (_: Throwable) {}
+                                        }
+                                    }
+                                    if (phoneNumber.length < 11) {
+                                        phoneNumber += key.digit
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(gap(18.dp)))
+
+            // 5. 하단 영역 (통화 버튼 + 토글 바)
+            Column(
+                modifier = Modifier.offset(y = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(gap(24.dp))
+            ) {
+                Row(
+                    modifier = Modifier.width(271.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // 최근 기록 (Inactive)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(39.dp)
-                            .clip(RoundedCornerShape(23.dp))
-                            .clickable { onOpenCallHistory() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "최근 기록",
-                            style = TextStyle(
-                                fontSize = 15.sp,
-                                fontFamily = pretendardFont,
-                                fontWeight = FontWeight(500),
-                                color = Color(0xFF73777F),
-                                textAlign = TextAlign.Center,
-                            )
-                        )
-                    }
+                    Spacer(modifier = Modifier.size(72.dp))
 
-                    // 키패드 (Active)
-                    Box(
+                    CallButton(
+                        onClick = {
+                            when {
+                                phoneNumber.isBlank() && effectiveLastCalledNumber != null && !showLastCalledNumber -> {
+                                    showLastCalledNumber = true
+                                }
+                                showLastCalledNumber && effectiveLastCalledNumber != null -> {
+                                    onCallStarted(effectiveLastCalledNumber)
+                                    showLastCalledNumber = false
+                                }
+                                phoneNumber.isNotBlank() -> {
+                                    onCallStarted(phoneNumber)
+                                }
+                            }
+                        }
+                    )
+
+                    if (phoneNumber.isNotEmpty() || showLastCalledNumber) {
+                        Box(
+                            modifier = Modifier
+                                .size(72.dp)
+                                .combinedClickable(
+                                    onClick = {
+                                        if (showLastCalledNumber) {
+                                            val last = materializeLastCalledIfNeeded()
+                                            if (last.isNotEmpty()) {
+                                                phoneNumber = last.dropLast(1)
+                                            }
+                                        } else if (phoneNumber.isNotEmpty()) {
+                                            phoneNumber = phoneNumber.dropLast(1)
+                                        }
+                                    },
+                                    onLongClick = {
+                                        phoneNumber = ""
+                                        showLastCalledNumber = false
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.backspace),
+                                contentDescription = "삭제",
+                                tint = Color.Unspecified
+                            )
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.size(72.dp))
+                    }
+                }
+
+                // (2) 하단 토글 바
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(39.dp)
-                            .shadow(
-                                elevation = 24.dp,
-                                spotColor = Color(0x33959DA5),
-                                ambientColor = Color(0x33959DA5),
-                                shape = RoundedCornerShape(size = 23.dp)
-                            )
-                            .background(color = Color(0xFFFFFFFF), shape = RoundedCornerShape(size = 23.dp)),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .height(47.dp)
+                            .background(color = colors.tabTrack, shape = RoundedCornerShape(size = 23.dp))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "키패드",
-                            style = TextStyle(
-                                fontSize = 15.sp,
-                                fontFamily = pretendardFont,
-                                fontWeight = FontWeight(500),
-                                color = Color(0xFF1D1D1F),
-                                textAlign = TextAlign.Center,
+                        // 최근 기록 (Inactive)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(39.dp)
+                                .clip(RoundedCornerShape(23.dp))
+                                .clickable { onOpenCallHistory() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "최근 기록",
+                                style = TextStyle(
+                                    fontSize = 15.sp,
+                                    fontFamily = pretendardFont,
+                                    fontWeight = FontWeight(500),
+                                    color = colors.textMuted,
+                                    textAlign = TextAlign.Center,
+                                )
                             )
-                        )
+                        }
+
+                        // 키패드 (Active)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(39.dp)
+                                .shadow(
+                                    elevation = 24.dp,
+                                    spotColor = Color(0x33959DA5),
+                                    ambientColor = Color(0x33959DA5),
+                                    shape = RoundedCornerShape(size = 23.dp)
+                                )
+                                .background(color = colors.tabSelected, shape = RoundedCornerShape(size = 23.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "키패드",
+                                style = TextStyle(
+                                    fontSize = 15.sp,
+                                    fontFamily = pretendardFont,
+                                    fontWeight = FontWeight(500),
+                                    color = colors.textTitle,
+                                    textAlign = TextAlign.Center,
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -442,6 +472,7 @@ private fun DialPadButton(
     digit: String,
     hangul: String,
     latin: String,
+    fit: KeypadFit,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -449,7 +480,7 @@ private fun DialPadButton(
         FontFamily(Font(R.font.pretendard_medium, FontWeight.Medium))
     } catch (_: Exception) { FontFamily.Default }
 
-    val digitColor = Color(0xFF000000)
+    val digitColor = LocalAppColors.current.textStrong
 
     Box(
         modifier = modifier.clickable(onClick = onClick),
@@ -460,35 +491,35 @@ private fun DialPadButton(
             verticalArrangement = Arrangement.Top
         ) {
             Box(
-                modifier = Modifier.height(38.dp),
+                modifier = Modifier.height(38.dp * fit.scale),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = digit,
                     style = TextStyle(
-                        fontSize = 32.sp,
+                        fontSize = fit.keyTextSize(32.sp),
                         fontFamily = pretendard,
                         fontWeight = FontWeight(650),
                         color = digitColor,
                         textAlign = TextAlign.Center
                     ),
                     modifier = when (digit) {
-                        "*" -> Modifier.offset(y = 7.dp)
+                        "*" -> Modifier.offset(y = 7.dp * fit.scale)
                         "0", "#" -> Modifier.offset(x = (-1).dp)
                         else -> Modifier
                     }
                 )
             }
             Column(
-                modifier = Modifier.height(28.dp),
-                verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.Top),
+                modifier = Modifier.height(28.dp * fit.scale),
+                verticalArrangement = Arrangement.spacedBy(1.dp * fit.scale, Alignment.Top),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (hangul.isNotBlank()) {
                     Text(
                         text = hangul,
                         style = TextStyle(
-                            fontSize = 12.sp,
+                            fontSize = fit.keyTextSize(12.sp),
                             fontFamily = pretendard,
                             fontWeight = FontWeight(600),
                             color = digitColor,
@@ -496,20 +527,20 @@ private fun DialPadButton(
                             letterSpacing = 1.2.sp
                         ),
                         modifier = Modifier
-                            .height(14.dp)
-                            .offset(y = if (hangul == ";") 4.dp else 0.dp)
+                            .height(14.dp * fit.scale)
+                            .offset(y = if (hangul == ";") 4.dp * fit.scale else 0.dp)
                     )
                 }
                 Text(
                     text = latin.ifBlank { " " },
                     style = TextStyle(
-                        fontSize = 11.sp,
+                        fontSize = fit.keyTextSize(11.sp),
                         fontFamily = pretendard,
                         fontWeight = FontWeight(500),
                         color = if (latin.isBlank()) Color.Transparent else digitColor,
                         textAlign = TextAlign.Center
                     ),
-                    modifier = Modifier.height(13.dp)
+                    modifier = Modifier.height(13.dp * fit.scale)
                 )
             }
         }
@@ -554,8 +585,8 @@ private fun CallButton(onClick: () -> Unit) {
         modifier = Modifier
             .figmaDropShadow()
             .size(73.dp)
-            .background(color = Color(0xFFFFFFFF), shape = CircleShape)
-            .border(width = 1.dp, color = Color(0xFFEEF0F5), shape = CircleShape)
+            .background(color = LocalAppColors.current.box, shape = CircleShape)
+            .border(width = 1.dp, color = LocalAppColors.current.callButtonBorder, shape = CircleShape)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -573,7 +604,7 @@ private fun formatPhoneNumber(number: String): String {
     return formatPhoneNumberByRule(number)
 }
 
-private fun buildHighlightedNumber(text: String, queryDigits: String): AnnotatedString {
+private fun buildHighlightedNumber(text: String, queryDigits: String, matchColor: Color): AnnotatedString {
     if (queryDigits.isBlank()) return AnnotatedString(text)
     val digitsOnly = text.filter { it.isDigit() }
     val startIndex = digitsOnly.indexOf(queryDigits)
@@ -586,7 +617,7 @@ private fun buildHighlightedNumber(text: String, queryDigits: String): Annotated
             val isDigit = ch.isDigit()
             val inMatch = isDigit && digitIndex in startIndex until endIndex
             if (inMatch) {
-                pushStyle(SpanStyle(color = Color(0xFF2E7D32)))
+                pushStyle(SpanStyle(color = matchColor))
                 append(ch)
                 pop()
             } else {
