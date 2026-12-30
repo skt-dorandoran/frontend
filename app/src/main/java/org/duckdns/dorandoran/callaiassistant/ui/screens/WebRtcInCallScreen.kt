@@ -100,7 +100,6 @@ import androidx.navigation.NavController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import org.duckdns.dorandoran.callaiassistant.ui.components.compactClickable
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.ui.components.AiNoticeBanner
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
@@ -1484,7 +1483,9 @@ fun WebRtcInCallScreen(
                         Box(
                             modifier = Modifier
                                 .size(32.dp)
-                                .compactClickable {
+                                .clip(CircleShape)
+                                .background(Color.Transparent)
+                                .clickable {
                                     isSpeakerphoneOn = !isSpeakerphoneOn
                                     onSpeakerphoneToggle(isSpeakerphoneOn)
                                 },
@@ -1536,7 +1537,9 @@ fun WebRtcInCallScreen(
                         Box(
                             modifier = Modifier
                                 .size(33.dp)
-                                .compactClickable {
+                                .clip(CircleShape)
+                                .background(Color.Transparent)
+                                .clickable {
                                     callScreenState = if (callScreenState == CallScreenState.KEYPAD) {
                                         CallScreenState.MODE_SELECT
                                     } else {

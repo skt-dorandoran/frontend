@@ -92,6 +92,8 @@ fun FilledSwitch(
     Box(
         modifier = modifier
             .size(width = switchWidth, height = switchHeight)
+            .clip(CircleShape)
+            .background(trackColor)
             .draggable(
                 orientation = Orientation.Horizontal,
                 state = rememberDraggableState { delta ->
@@ -130,10 +132,7 @@ fun FilledSwitch(
                         animationSpec = tapSpec
                     )
                 }
-            }
-            // 모양을 클릭보다 뒤에서 잘라야 주변 48dp까지 눌린다.
-            .clip(CircleShape)
-            .background(trackColor),
+            },
         contentAlignment = Alignment.CenterStart
     ) {
         Box(

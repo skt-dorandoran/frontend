@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.media.AudioManager
 import android.media.ToneGenerator
-import org.duckdns.dorandoran.callaiassistant.ui.components.compactClickable
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.R
 import org.duckdns.dorandoran.callaiassistant.data.CallLogRepository
@@ -185,7 +184,8 @@ fun DialerScreen(
                 Box(
                     modifier = Modifier
                         .size(34.dp)
-                        .compactClickable(onClick = onOpenSettings),
+                        .clip(CircleShape)
+                        .clickable { onOpenSettings() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(

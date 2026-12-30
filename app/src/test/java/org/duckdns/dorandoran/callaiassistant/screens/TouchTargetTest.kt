@@ -15,6 +15,7 @@ import org.duckdns.dorandoran.callaiassistant.SettingsActivity
 import org.duckdns.dorandoran.callaiassistant.VoiceCloneSettingsActivity
 import org.duckdns.dorandoran.callaiassistant.ui.screens.DialerScreen
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -58,5 +59,6 @@ class TouchTargetTest {
         results += "Dialer,settings,$opened"
         File("build/outputs/screens").mkdirs()
         File("build/outputs/screens/touch.csv").writeText(results.joinToString("\n"))
+        assertTrue("48dp 안을 눌러도 반응하지 않는다: $results", results.all { it.endsWith("true") })
     }
 }

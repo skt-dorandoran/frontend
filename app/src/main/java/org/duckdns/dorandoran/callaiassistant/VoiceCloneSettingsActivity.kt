@@ -26,7 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.duckdns.dorandoran.callaiassistant.ui.components.CompactIconButton
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.auth.AuthState
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
@@ -135,7 +134,7 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CompactIconButton(
+                IconButton(
                     onClick = { handleBack() },
                     modifier = Modifier.size(24.dp)
                 ) {
