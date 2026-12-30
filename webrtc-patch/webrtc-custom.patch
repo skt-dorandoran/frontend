@@ -1,107 +1,349 @@
+diff --git a/modules/audio_device/BUILD.gn b/modules/audio_device/BUILD.gn
+index bad43a5c914265e922d44e2911d87513ad4dbe9e..ec3855f6e59d5e942c9260a95c4aaa4c2a68e877 100644
+--- a/modules/audio_device/BUILD.gn
++++ b/modules/audio_device/BUILD.gn
+@@ -56,6 +56,8 @@ rtc_library("audio_device_buffer") {
+     "audio_device_buffer.h",
+     "fine_audio_buffer.cc",
+     "fine_audio_buffer.h",
++    "tts_mic_mixer.cc",
++    "tts_mic_mixer.h",
+   ]
+   deps = [
+     "../../api:array_view",
 diff --git a/modules/audio_device/audio_device_buffer.cc b/modules/audio_device/audio_device_buffer.cc
-index ba064ed399921b5e8486e1922490bdfbcb78c2a7..a17ffeaa43791ef9df9df4e9914a6f35ebfcd4cb 100644
+index ba064ed399921b5e8486e1922490bdfbcb78c2a7..024a38172b6ce285196b133f81497bfe33cefb50 100644
 --- a/modules/audio_device/audio_device_buffer.cc
 +++ b/modules/audio_device/audio_device_buffer.cc
-@@ -14,6 +14,7 @@
- #include <cstddef>
- #include <cstdint>
- #include <cstring>
-+#include <atomic>
- #include <optional>
+@@ -155,6 +155,11 @@ void AudioDeviceBuffer::StartRecording() {
+   only_silence_recorded_ = true;
+ }
  
- #include "api/audio/audio_device_defines.h"
-@@ -28,6 +29,11 @@
- #include "rtc_base/time_utils.h"
- #include "rtc_base/timestamp_aligner.h"
- #include "rtc_base/trace_event.h"
-+
-+// TTS PCM 믹싱용 함수 forward declaration
-+namespace tts_injector_internal {
-+  size_t GetNextTtsSamples(short* buf, size_t n);
++void AudioDeviceBuffer::ResetTtsMixer() {
++  GetTtsPcmRing().Clear();
++  tts_mixer_.Reset();
 +}
- #include "system_wrappers/include/metrics.h"
- 
- namespace webrtc {
-@@ -262,9 +268,77 @@ int32_t AudioDeviceBuffer::SetRecordedBuffer(
-     size_t samples_per_channel,
-     std::optional<int64_t> capture_timestamp_ns) {
-   // Copy the complete input buffer to the local buffer.
 +
+ void AudioDeviceBuffer::StopPlayout() {
+   RTC_DCHECK_RUN_ON(&main_thread_checker_);
+   if (!playing_) {
+@@ -265,6 +270,9 @@ int32_t AudioDeviceBuffer::SetRecordedBuffer(
    const size_t old_size = rec_buffer_.size();
    rec_buffer_.SetData(static_cast<const int16_t*>(audio_buffer),
                        rec_channels_ * samples_per_channel);
-+  // === TTS 믹싱: 마이크 입력에 TTS PCM을 ducking + limiter 방식으로 합성 ===
-+  size_t total_samples = rec_buffer_.size();
-+  std::vector<short> tts_buf(total_samples, 0);
-+  size_t tts_samples = 0;
-+  {
-+    using namespace tts_injector_internal;
-+    tts_samples = GetNextTtsSamples(tts_buf.data(), total_samples);
-+  }
-+  // Persistent state for smooth gain transitions and click-free high-pass filtering.
-+  static float tts_envelope = 0.0f;
-+  static float hp_prev_x = 0.0f;
-+  static float hp_prev_y = 0.0f;
-+  if (tts_samples > 0) {
-+    // Avoid severe clipping/distortion on TTS by lowering live mic while TTS is present.
-+    constexpr float kMicGainWhenTts = 0.28f;
-+    constexpr float kTtsGain = 0.92f;
-+    constexpr float kSoftLimitThreshold = 27000.0f;
-+    const uint32_t rec_sample_rate_hz =
-+        rec_sample_rate_.load(std::memory_order_relaxed);
-+    const float ramp_samples = static_cast<float>(
-+        (rec_sample_rate_hz > 0 ? rec_sample_rate_hz : 16000u) / 200u);  // ~5ms
-+    const float env_step = ramp_samples > 0.0f ? (1.0f / ramp_samples) : 1.0f;
-+    const int sample_rate =
-+        static_cast<int>(rec_sample_rate_hz > 0 ? rec_sample_rate_hz : 16000u);
-+    const float dt = 1.0f / static_cast<float>(sample_rate);
-+    const float rc = 1.0f / (2.0f * 3.14159265f * 70.0f);
-+    const float hp_alpha = rc / (rc + dt);
++  // 이후 처리(APM, 인코더)에는 음소거가 적용된 신호만 전달한다.
++  tts_mixer_.Process(rec_buffer_.data(), samples_per_channel, rec_channels_,
++                     rec_sample_rate_, IsTtsMixerMicMuted());
+   // Keep track of the size of the recording buffer. Only updated when the
+   // size changes, which is a rare event.
+   if (old_size != rec_buffer_.size()) {
+diff --git a/modules/audio_device/audio_device_buffer.h b/modules/audio_device/audio_device_buffer.h
+index 838ca80db06c8da1444f407188c424ffc2d4fe33..a095003c3f1f0ec7c4d27be018b4f0f06d6244a9 100644
+--- a/modules/audio_device/audio_device_buffer.h
++++ b/modules/audio_device/audio_device_buffer.h
+@@ -21,6 +21,7 @@
+ #include "api/environment/environment.h"
+ #include "api/sequence_checker.h"
+ #include "api/task_queue/task_queue_base.h"
++#include "modules/audio_device/tts_mic_mixer.h"
+ #include "rtc_base/buffer.h"
+ #include "rtc_base/synchronization/mutex.h"
+ #include "rtc_base/system/no_unique_address.h"
+@@ -94,6 +95,9 @@ class AudioDeviceBuffer {
+   void StopPlayout();
+   void StopRecording();
+ 
++  // 녹음 장치를 시작하기 전과 멈춘 뒤에 호출한다. TTS 큐와 믹서 상태를 비운다.
++  void ResetTtsMixer();
 +
-+    for (size_t i = 0; i < tts_samples; ++i) {
-+      tts_envelope += env_step;
-+      if (tts_envelope > 1.0f) {
-+        tts_envelope = 1.0f;
+   int32_t SetRecordingSampleRate(uint32_t fsHz);
+   int32_t SetPlayoutSampleRate(uint32_t fsHz);
+   uint32_t RecordingSampleRate() const;
+@@ -196,6 +200,8 @@ class AudioDeviceBuffer {
+   // dynamically.
+   BufferT<int16_t> rec_buffer_;
+ 
++  TtsMicMixer tts_mixer_{GetTtsPcmRing()};
++
+   // Contains true of a key-press has been detected.
+   bool typing_status_;
+ 
+diff --git a/modules/audio_device/tts_mic_mixer.cc b/modules/audio_device/tts_mic_mixer.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..2576227a61b8127fcd0195c6a6f043a00ec5b329
+--- /dev/null
++++ b/modules/audio_device/tts_mic_mixer.cc
+@@ -0,0 +1,181 @@
++#include "modules/audio_device/tts_mic_mixer.h"
++
++#include <algorithm>
++
++namespace webrtc {
++
++namespace {
++constexpr float kMicGainWhenTts = 0.28f;
++constexpr float kTtsGain = 0.92f;
++constexpr float kSoftLimitThreshold = 27000.0f;
++
++std::atomic<bool> g_mic_muted{false};
++
++int16_t ToPcm16(float value) {
++  return static_cast<int16_t>(std::clamp(value, -32768.0f, 32767.0f));
++}
++}  // namespace
++
++size_t TtsPcmRing::Push(const int16_t* data, size_t count) {
++  std::lock_guard<std::mutex> lock(producer_mutex_);
++  const uint64_t write = write_.load(std::memory_order_relaxed);
++  const uint64_t read = read_.load(std::memory_order_acquire);
++  count = std::min(count, kCapacity - static_cast<size_t>(write - read));
++  size_t index = static_cast<size_t>(write % kCapacity);
++  for (size_t i = 0; i < count; ++i) {
++    samples_[index].store(data[i], std::memory_order_release);
++    if (++index == kCapacity) {
++      index = 0;
++    }
++  }
++  write_.store(write + count, std::memory_order_release);
++  return count;
++}
++
++size_t TtsPcmRing::Pop(int16_t* out, size_t max_count, size_t channels) {
++  uint64_t read = read_.load(std::memory_order_acquire);
++  const uint64_t write = write_.load(std::memory_order_acquire);
++  size_t count = std::min(max_count, static_cast<size_t>(write - read));
++  count -= count % channels;
++  if (count == 0) {
++    return 0;
++  }
++  size_t index = static_cast<size_t>(read % kCapacity);
++  for (size_t i = 0; i < count; ++i) {
++    out[i] = samples_[index].load(std::memory_order_acquire);
++    if (++index == kCapacity) {
++      index = 0;
++    }
++  }
++  // 그 사이 Clear가 위치를 옮겼으면 읽은 데이터는 버린다.
++  return read_.compare_exchange_strong(read, read + count,
++                                       std::memory_order_acq_rel)
++             ? count
++             : 0;
++}
++
++void TtsPcmRing::Clear() {
++  std::lock_guard<std::mutex> lock(producer_mutex_);
++  read_.store(write_.load(std::memory_order_relaxed),
++              std::memory_order_release);
++}
++
++size_t TtsPcmRing::Available() const {
++  const uint64_t read = read_.load(std::memory_order_acquire);
++  const uint64_t write = write_.load(std::memory_order_acquire);
++  return std::min(static_cast<size_t>(write - read), kCapacity);
++}
++
++TtsPcmRing& GetTtsPcmRing() {
++  // 전역 소멸자를 만들지 않도록 해제하지 않는다.
++  static TtsPcmRing* ring = new TtsPcmRing();
++  return *ring;
++}
++
++void SetTtsMixerMicMuted(bool muted) {
++  g_mic_muted.store(muted);
++}
++
++bool IsTtsMixerMicMuted() {
++  return g_mic_muted.load();
++}
++
++void TtsMicMixer::Process(int16_t* audio,
++                          size_t frames,
++                          size_t channels,
++                          uint32_t sample_rate_hz,
++                          bool mic_muted) {
++  if (reset_requested_.exchange(false, std::memory_order_acq_rel)) {
++    mic_open_ = mic_muted ? 0.0f : 1.0f;
++    tts_envelope_ = 0.0f;
++    filter_mix_ = 0.0f;
++    hp_prev_x_.fill(0.0f);
++    hp_prev_y_.fill(0.0f);
++  }
++  if (channels == 0 || channels > kMaxChannels) {
++    if (mic_muted) {
++      std::fill_n(audio, frames * channels, int16_t{0});
++    }
++    return;
++  }
++  const uint32_t rate = sample_rate_hz > 0 ? sample_rate_hz : 16000u;
++  const size_t block_frames = kBlockSamples / channels;
++  while (frames > 0) {
++    const size_t n = std::min(frames, block_frames);
++    ProcessBlock(audio, n, channels, rate, mic_muted);
++    audio += n * channels;
++    frames -= n;
++  }
++}
++
++void TtsMicMixer::ProcessBlock(int16_t* audio,
++                               size_t frames,
++                               size_t channels,
++                               uint32_t sample_rate_hz,
++                               bool mic_muted) {
++  const size_t tts_frames =
++      ring_.Pop(tts_.data(), frames * channels, channels) / channels;
++
++  const float attack_step =
++      1.0f / static_cast<float>(std::max(sample_rate_hz / 200u, 1u));  // 5ms
++  // 짧은 공백 뒤 이어지는 TTS가 다시 작게 시작하지 않도록 천천히 내린다.
++  const float release_step =
++      1.0f / static_cast<float>(std::max(sample_rate_hz / 10u, 1u));  // 100ms
++  const float mute_step =
++      1.0f / static_cast<float>(std::max(sample_rate_hz / 100u, 1u));  // 10ms
++  const float dt = 1.0f / static_cast<float>(sample_rate_hz);
++  const float rc = 1.0f / (2.0f * 3.14159265f * 70.0f);
++  const float hp_alpha = rc / (rc + dt);
++
++  for (size_t frame = 0; frame < frames; ++frame) {
++    int16_t* const out = audio + frame * channels;
++    mic_open_ = mic_muted ? std::max(mic_open_ - mute_step, 0.0f)
++                          : std::min(mic_open_ + mute_step, 1.0f);
++
++    const bool tts_active = frame < tts_frames;
++    if (tts_active) {
++      tts_envelope_ = std::min(tts_envelope_ + attack_step, 1.0f);
++      filter_mix_ = 1.0f;
++    } else {
++      tts_envelope_ = std::max(tts_envelope_ - release_step, 0.0f);
++      filter_mix_ = std::max(filter_mix_ - release_step, 0.0f);
++      if (filter_mix_ == 0.0f) {
++        hp_prev_x_.fill(0.0f);
++        hp_prev_y_.fill(0.0f);
++        if (mic_open_ < 1.0f) {
++          for (size_t ch = 0; ch < channels; ++ch) {
++            out[ch] = ToPcm16(static_cast<float>(out[ch]) * mic_open_);
++          }
++        }
++        continue;
++      }
++    }
++
++    const float mic_gain =
++        (1.0f - (1.0f - kMicGainWhenTts) * tts_envelope_) * mic_open_;
++    for (size_t ch = 0; ch < channels; ++ch) {
++      float input = static_cast<float>(out[ch]) * mic_gain;
++      if (tts_active) {
++        input += static_cast<float>(tts_[frame * channels + ch]) * kTtsGain *
++                 tts_envelope_;
 +      }
 +
-+      const float tts_term =
-+          static_cast<float>(tts_buf[i]) * kTtsGain * tts_envelope;
-+      const float mic_gain = 1.0f - (1.0f - kMicGainWhenTts) * tts_envelope;
-+      const float pre_hp =
-+          static_cast<float>(rec_buffer_[i]) * mic_gain + tts_term;
++      // 낮은 웅웅거림과 DC를 제거하는 고역 필터.
++      float mixed = hp_alpha * (hp_prev_y_[ch] + input - hp_prev_x_[ch]);
++      hp_prev_x_[ch] = input;
++      hp_prev_y_[ch] = mixed;
 +
-+      // Remove low-frequency/DC components that can sound like low hum.
-+      float mixed = hp_alpha * (hp_prev_y + pre_hp - hp_prev_x);
-+      hp_prev_x = pre_hp;
-+      hp_prev_y = mixed;
-+
-+      // Soft limiter before final clamp to reduce harsh clipping artifacts.
 +      if (mixed > kSoftLimitThreshold) {
 +        mixed = kSoftLimitThreshold + (mixed - kSoftLimitThreshold) * 0.2f;
 +      } else if (mixed < -kSoftLimitThreshold) {
 +        mixed = -kSoftLimitThreshold + (mixed + kSoftLimitThreshold) * 0.2f;
 +      }
-+
-+      if (mixed > 32767.0f) mixed = 32767.0f;
-+      if (mixed < -32768.0f) mixed = -32768.0f;
-+      rec_buffer_[i] = static_cast<int16_t>(mixed);
-+    }
-+  } else {
-+    // Decay envelope and reset filter state once TTS has fully stopped.
-+    if (tts_envelope > 0.0f) {
-+      tts_envelope -= 0.1f;
-+      if (tts_envelope < 0.0f) {
-+        tts_envelope = 0.0f;
-+        hp_prev_x = 0.0f;
-+        hp_prev_y = 0.0f;
++      if (!tts_active) {
++        mixed = input + (mixed - input) * filter_mix_;
 +      }
++      out[ch] = ToPcm16(mixed);
 +    }
 +  }
-   // Keep track of the size of the recording buffer. Only updated when the
-   // size changes, which is a rare event.
-   if (old_size != rec_buffer_.size()) {
++}
++
++}  // namespace webrtc
+diff --git a/modules/audio_device/tts_mic_mixer.h b/modules/audio_device/tts_mic_mixer.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..4ca5690179e4467ad36c5dd8b21058c406ba24b2
+--- /dev/null
++++ b/modules/audio_device/tts_mic_mixer.h
+@@ -0,0 +1,81 @@
++#ifndef MODULES_AUDIO_DEVICE_TTS_MIC_MIXER_H_
++#define MODULES_AUDIO_DEVICE_TTS_MIC_MIXER_H_
++
++// 표준 라이브러리만 사용한다. 호스트에서 단독으로 테스트하기 위함.
++#include <array>
++#include <atomic>
++#include <cstddef>
++#include <cstdint>
++#include <mutex>
++
++namespace webrtc {
++
++// 고정 크기 TTS PCM 큐. Pop은 오디오 스레드용으로 잠금과 메모리 할당이 없다.
++// Push와 Clear는 오디오 스레드가 아닌 어느 스레드에서나 호출할 수 있다.
++class TtsPcmRing {
++ public:
++  // 48kHz 모노 2초. 주입 지연이 길어지지 않도록 제한한다.
++  static constexpr size_t kCapacity = 48000 * 2;
++
++  // 들어간 샘플 수를 반환한다. 가득 차면 넘치는 뒷부분을 버린다.
++  size_t Push(const int16_t* data, size_t count);
++  // 최대 `max_count`개를 `channels`의 배수로 꺼낸다. 꺼내는 도중 Clear가 호출되면 0.
++  size_t Pop(int16_t* out, size_t max_count, size_t channels);
++  void Clear();
++  size_t Available() const;
++
++ private:
++  std::mutex producer_mutex_;
++  // 누적 위치. 감소하지 않는다.
++  std::atomic<uint64_t> write_{0};
++  std::atomic<uint64_t> read_{0};
++  // Clear 직후 Push가 Pop이 읽던 칸을 덮어쓸 수 있어 atomic으로 둔다.
++  std::array<std::atomic<int16_t>, kCapacity> samples_{};
++};
++
++// 프로세스 전체에서 공유하는 TTS 큐.
++TtsPcmRing& GetTtsPcmRing();
++
++// true면 마이크 성분만 제거하고 TTS는 그대로 보낸다. 장치 재시작 후에도 유지된다.
++void SetTtsMixerMicMuted(bool muted);
++bool IsTtsMixerMicMuted();
++
++// 마이크 입력에 TTS를 섞는다. Process는 녹음 스레드에서만 호출한다.
++class TtsMicMixer {
++ public:
++  explicit TtsMicMixer(TtsPcmRing& ring) : ring_(ring) {}
++
++  // 다음 Process에서 이전 통화의 상태를 버리고, 페이드 없이 현재 음소거 상태로 시작한다.
++  void Reset() { reset_requested_.store(true, std::memory_order_release); }
++
++  // `audio`는 채널이 교차된 PCM이며 결과를 같은 자리에 쓴다.
++  void Process(int16_t* audio,
++               size_t frames,
++               size_t channels,
++               uint32_t sample_rate_hz,
++               bool mic_muted);
++
++ private:
++  static constexpr size_t kMaxChannels = 2;
++  static constexpr size_t kBlockSamples = 960;
++
++  void ProcessBlock(int16_t* audio,
++                    size_t frames,
++                    size_t channels,
++                    uint32_t sample_rate_hz,
++                    bool mic_muted);
++
++  TtsPcmRing& ring_;
++  std::atomic<bool> reset_requested_{true};
++
++  std::array<int16_t, kBlockSamples> tts_{};
++  float mic_open_ = 0.0f;      // 음소거 페이드. 0이면 마이크 없음
++  float tts_envelope_ = 0.0f;  // TTS 음량과 마이크 덕킹
++  float filter_mix_ = 0.0f;    // 필터를 거친 신호의 비율
++  std::array<float, kMaxChannels> hp_prev_x_{};
++  std::array<float, kMaxChannels> hp_prev_y_{};
++};
++
++}  // namespace webrtc
++
++#endif  // MODULES_AUDIO_DEVICE_TTS_MIC_MIXER_H_
 diff --git a/sdk/android/BUILD.gn b/sdk/android/BUILD.gn
-index 21687fa76c68977139b15a78f4c919e678c93f8a..8719ad90729f62205e868617ab7209426626a459 100644
+index 21687fa76c68977139b15a78f4c919e678c93f8a..1e2cb37b8343f73b0aba6bfcec5be6994d8c30f5 100644
 --- a/sdk/android/BUILD.gn
 +++ b/sdk/android/BUILD.gn
 @@ -1,3 +1,5 @@
@@ -156,12 +398,11 @@ index 21687fa76c68977139b15a78f4c919e678c93f8a..8719ad90729f62205e868617ab720942
      ]
  
      deps = [
-@@ -1274,6 +1286,8 @@ if (current_os == "linux" || is_android) {
+@@ -1274,6 +1286,7 @@ if (current_os == "linux" || is_android) {
  
      sources = [
        "src/jni/audio_device/audio_common.h",
 +      "src/jni/audio_device/TtsAudioInjector_jni.cc",
-+      "src/jni/audio_device/TtsAudioInjector_jni.h",
        "src/jni/audio_device/audio_device_module.cc",
        "src/jni/audio_device/audio_device_module.h",
      ]
@@ -187,10 +428,10 @@ index 0000000000000000000000000000000000000000..a0de279c6b334f64a77c42a82ed7303c
 +}
 \ No newline at end of file
 diff --git a/sdk/android/api/org/webrtc/AudioTrack.java b/sdk/android/api/org/webrtc/AudioTrack.java
-index ca745db63467e07328eefebd3d9c71b4ddad1133..043427abb5a9206375ccf4019673dc6bac66e1f3 100644
+index ca745db63467e07328eefebd3d9c71b4ddad1133..caaff9928aaf38fb0dafe4d6bde2bda3230595fb 100644
 --- a/sdk/android/api/org/webrtc/AudioTrack.java
 +++ b/sdk/android/api/org/webrtc/AudioTrack.java
-@@ -10,10 +10,16 @@
+@@ -10,10 +10,17 @@
  
  package org.webrtc;
  
@@ -199,6 +440,7 @@ index ca745db63467e07328eefebd3d9c71b4ddad1133..043427abb5a9206375ccf4019673dc6b
 +
  /** Java wrapper for a C++ AudioTrackInterface */
  public class AudioTrack extends MediaStreamTrack {
++  // Guarded by itself. AudioSink callbacks must not call addSink, removeSink or dispose.
 +  private final Map<AudioSink, Long> sinks;
 +
    public AudioTrack(long nativeTrack) {
@@ -207,7 +449,7 @@ index ca745db63467e07328eefebd3d9c71b4ddad1133..043427abb5a9206375ccf4019673dc6b
    }
  
    /** Sets the volume for the underlying MediaSource. Volume is a gain value in the range
-@@ -23,10 +29,38 @@ public class AudioTrack extends MediaStreamTrack {
+@@ -23,10 +30,56 @@ public class AudioTrack extends MediaStreamTrack {
      nativeSetVolume(getNativeAudioTrack(), volume);
    }
  
@@ -216,10 +458,13 @@ index ca745db63467e07328eefebd3d9c71b4ddad1133..043427abb5a9206375ccf4019673dc6b
 +    if (sink == null) {
 +      throw new IllegalArgumentException("The AudioSink is not allowed to be null");
 +    }
-+    if (!sinks.containsKey(sink)) {
-+      final long nativeSink = nativeWrapSink(sink);
-+      sinks.put(sink, nativeSink);
-+      nativeAddSink(getNativeAudioTrack(), nativeSink);
++    synchronized (sinks) {
++      if (!sinks.containsKey(sink)) {
++        final long nativeTrack = getNativeAudioTrack();
++        final long nativeSink = nativeWrapSink(sink);
++        sinks.put(sink, nativeSink);
++        nativeAddSink(nativeTrack, nativeSink);
++      }
 +    }
 +  }
 +
@@ -228,10 +473,25 @@ index ca745db63467e07328eefebd3d9c71b4ddad1133..043427abb5a9206375ccf4019673dc6b
 +    if (sink == null) {
 +      throw new IllegalArgumentException("The AudioSink is not allowed to be null.");
 +    }
-+    final Long nativeSink = sinks.remove(sink);
-+    if (nativeSink != null) {
-+      nativeRemoveSink(getNativeAudioTrack(), nativeSink);
-+      nativeFreeSink(nativeSink);
++    synchronized (sinks) {
++      final Long nativeSink = sinks.remove(sink);
++      if (nativeSink != null) {
++        // Waits for a running callback, so the sink is not used after this call.
++        nativeRemoveSink(getNativeAudioTrack(), nativeSink);
++        nativeFreeSink(nativeSink);
++      }
++    }
++  }
++
++  @Override
++  public void dispose() {
++    synchronized (sinks) {
++      for (long nativeSink : sinks.values()) {
++        nativeRemoveSink(getNativeAudioTrack(), nativeSink);
++        nativeFreeSink(nativeSink);
++      }
++      sinks.clear();
++      super.dispose();
 +    }
 +  }
 +
@@ -248,10 +508,10 @@ index ca745db63467e07328eefebd3d9c71b4ddad1133..043427abb5a9206375ccf4019673dc6b
  }
 diff --git a/sdk/android/src/java/org/webrtc/audio/TtsAudioInjector.java b/sdk/android/src/java/org/webrtc/audio/TtsAudioInjector.java
 new file mode 100644
-index 0000000000000000000000000000000000000000..19c1fe269c41c3c763a4bf3724ca0d4ec67e5b37
+index 0000000000000000000000000000000000000000..0a906016a8de7a961a1e841f09266719726e3d8c
 --- /dev/null
 +++ b/sdk/android/src/java/org/webrtc/audio/TtsAudioInjector.java
-@@ -0,0 +1,9 @@
+@@ -0,0 +1,17 @@
 +package org.webrtc.audio;
 +
 +public final class TtsAudioInjector {
@@ -260,96 +520,105 @@ index 0000000000000000000000000000000000000000..19c1fe269c41c3c763a4bf3724ca0d4e
 +  public static native void nativePushPcm(short[] pcm);
 +  public static native void nativeClear();
 +  public static native int nativeGetAvailable();
++
++  /**
++   * Removes the microphone from the outgoing audio while injected TTS keeps playing. Applies to the
++   * whole process and survives audio device restarts. Samples passed to SamplesReadyCallback are
++   * not affected.
++   */
++  public static native void nativeSetMicMuted(boolean muted);
++  public static native boolean nativeIsMicMuted();
 +}
 diff --git a/sdk/android/src/jni/audio_device/TtsAudioInjector_jni.cc b/sdk/android/src/jni/audio_device/TtsAudioInjector_jni.cc
 new file mode 100644
-index 0000000000000000000000000000000000000000..136efd97b58c82fb42ee5571dc6304450010c942
+index 0000000000000000000000000000000000000000..4d5c8b6e9760e83b8025ea6c2887aae13232ef96
 --- /dev/null
 +++ b/sdk/android/src/jni/audio_device/TtsAudioInjector_jni.cc
-@@ -0,0 +1,62 @@
-+#include "sdk/android/src/jni/audio_device/TtsAudioInjector_jni.h"
+@@ -0,0 +1,56 @@
 +#include <jni.h>
-+#include <mutex>
-+#include <queue>
++
++#include <algorithm>
++#include <cstdint>
 +#include <vector>
 +
-+namespace {
-+// Leak-allocated to avoid global dtors in this build setup.
-+std::mutex* GetTtsMutex() {
-+    static std::mutex* m = new std::mutex();
-+    return m;
-+}
-+
-+std::queue<short>* GetTtsQueue() {
-+    static std::queue<short>* q = new std::queue<short>();
-+    return q;
-+}
-+}  // namespace
-+
-+namespace tts_injector_internal {
-+size_t GetNextTtsSamples(short* buf, size_t n) {
-+    std::lock_guard<std::mutex> lock(*GetTtsMutex());
-+    size_t i = 0;
-+    auto* q = GetTtsQueue();
-+    while (i < n && !q->empty()) {
-+        buf[i++] = q->front();
-+        q->pop();
-+    }
-+    return i;
-+}
-+}  // namespace tts_injector_internal
++#include "modules/audio_device/tts_mic_mixer.h"
 +
 +extern "C" {
 +
 +JNIEXPORT void JNICALL
-+Java_org_webrtc_audio_TtsAudioInjector_nativePushPcm(JNIEnv* env, jclass, jshortArray pcm) {
-+    jsize len = env->GetArrayLength(pcm);
-+    std::vector<short> buf(len);
-+    env->GetShortArrayRegion(pcm, 0, len, buf.data());
-+    std::lock_guard<std::mutex> lock(*GetTtsMutex());
-+    auto* q = GetTtsQueue();
-+    for (short s : buf) {
-+        if (q->size() < kMaxTtsPcmQueue) {
-+            q->push(s);
-+        }
-+    }
++Java_org_webrtc_audio_TtsAudioInjector_nativePushPcm(JNIEnv* env,
++                                                     jclass,
++                                                     jshortArray pcm) {
++  if (!pcm) {
++    return;
++  }
++  // 큐보다 긴 부분은 어차피 들어가지 않으므로 복사하지 않는다.
++  const jsize length =
++      std::min(env->GetArrayLength(pcm),
++               static_cast<jsize>(webrtc::TtsPcmRing::kCapacity));
++  if (length <= 0) {
++    return;
++  }
++  std::vector<int16_t> samples(static_cast<size_t>(length));
++  env->GetShortArrayRegion(pcm, 0, length, samples.data());
++  if (env->ExceptionCheck()) {
++    env->ExceptionClear();
++    return;
++  }
++  webrtc::GetTtsPcmRing().Push(samples.data(), samples.size());
 +}
 +
 +JNIEXPORT jint JNICALL
 +Java_org_webrtc_audio_TtsAudioInjector_nativeGetAvailable(JNIEnv*, jclass) {
-+    std::lock_guard<std::mutex> lock(*GetTtsMutex());
-+    return static_cast<jint>(GetTtsQueue()->size());
++  return static_cast<jint>(webrtc::GetTtsPcmRing().Available());
 +}
 +
 +JNIEXPORT void JNICALL
 +Java_org_webrtc_audio_TtsAudioInjector_nativeClear(JNIEnv*, jclass) {
-+    std::lock_guard<std::mutex> lock(*GetTtsMutex());
-+    std::queue<short> empty;
-+    std::swap(*GetTtsQueue(), empty);
++  webrtc::GetTtsPcmRing().Clear();
 +}
 +
-+} // extern "C"
-diff --git a/sdk/android/src/jni/audio_device/TtsAudioInjector_jni.h b/sdk/android/src/jni/audio_device/TtsAudioInjector_jni.h
-new file mode 100644
-index 0000000000000000000000000000000000000000..2becd7ee9ce7d5fdf9aadd6121d22875f831d471
---- /dev/null
-+++ b/sdk/android/src/jni/audio_device/TtsAudioInjector_jni.h
-@@ -0,0 +1,13 @@
-+#ifndef SDK_ANDROID_SRC_JNI_AUDIO_DEVICE_TTSAUDIOINJECTOR_JNI_H_
-+#define SDK_ANDROID_SRC_JNI_AUDIO_DEVICE_TTSAUDIOINJECTOR_JNI_H_
-+
-+#include <cstddef>
-+
-+// Keep queue bounded to avoid excessive injection latency.
-+constexpr size_t kMaxTtsPcmQueue = 48000 * 2; // 최대 2초치 샘플
-+
-+namespace tts_injector_internal {
-+size_t GetNextTtsSamples(short* buf, size_t n);
++JNIEXPORT void JNICALL
++Java_org_webrtc_audio_TtsAudioInjector_nativeSetMicMuted(JNIEnv*,
++                                                         jclass,
++                                                         jboolean muted) {
++  webrtc::SetTtsMixerMicMuted(muted == JNI_TRUE);
 +}
 +
-+#endif  // SDK_ANDROID_SRC_JNI_AUDIO_DEVICE_TTSAUDIOINJECTOR_JNI_H_
++JNIEXPORT jboolean JNICALL
++Java_org_webrtc_audio_TtsAudioInjector_nativeIsMicMuted(JNIEnv*, jclass) {
++  return webrtc::IsTtsMixerMicMuted() ? JNI_TRUE : JNI_FALSE;
++}
++
++}  // extern "C"
+diff --git a/sdk/android/src/jni/audio_device/audio_device_module.cc b/sdk/android/src/jni/audio_device/audio_device_module.cc
+index 4ec1ecafbc0a9f980245550b52f0839869f746ce..6558ad7ff60a8e9d3f08823f6915f22e8586314e 100644
+--- a/sdk/android/src/jni/audio_device/audio_device_module.cc
++++ b/sdk/android/src/jni/audio_device/audio_device_module.cc
+@@ -290,6 +290,8 @@ class AndroidAudioDeviceModule : public AudioDeviceModule {
+     if (Recording()) {
+       return 0;
+     }
++    // 첫 샘플이 이전 통화의 상태로 처리되지 않도록 장치보다 먼저 비운다.
++    audio_device_buffer_->ResetTtsMixer();
+     int32_t result = input_->StartRecording();
+     RTC_DLOG(LS_INFO) << "output: " << result;
+     RTC_HISTOGRAM_BOOLEAN("WebRTC.Audio.StartRecordingSuccess",
+@@ -306,8 +308,12 @@ class AndroidAudioDeviceModule : public AudioDeviceModule {
+     RTC_DLOG(LS_INFO) << __FUNCTION__;
+     if (!initialized_)
+       return -1;
++    const bool was_recording = Recording();
+     audio_device_buffer_->StopRecording();
+     int32_t result = input_->StopRecording();
++    if (was_recording) {
++      audio_device_buffer_->ResetTtsMixer();
++    }
+     RTC_DLOG(LS_INFO) << "output: " << result;
+     RTC_HISTOGRAM_BOOLEAN("WebRTC.Audio.StopRecordingSuccess",
+                           static_cast<int>(result == 0));
 diff --git a/sdk/android/src/jni/jni_onload.cc b/sdk/android/src/jni/jni_onload.cc
-index 05875b1b1458059c9298ac1e55813b1797744f11..b59a250c2161a0bab84c2fac0f57df4098572c6d 100644
+index 05875b1b1458059c9298ac1e55813b1797744f11..7c990523ab0e2a23b91f24f74f32b0f500a4cda3 100644
 --- a/sdk/android/src/jni/jni_onload.cc
 +++ b/sdk/android/src/jni/jni_onload.cc
 @@ -15,6 +15,7 @@
@@ -360,7 +629,7 @@ index 05875b1b1458059c9298ac1e55813b1797744f11..b59a250c2161a0bab84c2fac0f57df40
  
  #undef JNIEXPORT
  #define JNIEXPORT __attribute__((visibility("default")))
-@@ -22,6 +23,17 @@
+@@ -22,6 +23,21 @@
  namespace webrtc {
  namespace jni {
  
@@ -373,12 +642,16 @@ index 05875b1b1458059c9298ac1e55813b1797744f11..b59a250c2161a0bab84c2fac0f57df40
 +Java_org_webrtc_audio_TtsAudioInjector_nativeGetAvailable(JNIEnv*, jclass);
 +JNIEXPORT void JNICALL
 +Java_org_webrtc_audio_TtsAudioInjector_nativeClear(JNIEnv*, jclass);
++JNIEXPORT void JNICALL
++Java_org_webrtc_audio_TtsAudioInjector_nativeSetMicMuted(JNIEnv*, jclass, jboolean);
++JNIEXPORT jboolean JNICALL
++Java_org_webrtc_audio_TtsAudioInjector_nativeIsMicMuted(JNIEnv*, jclass);
 +}
 +
  extern "C" jint JNIEXPORT JNICALL JNI_OnLoad(JavaVM* jvm, void* reserved) {
    RTC_LOG(LS_INFO) << "Entering JNI_OnLoad in jni_onload.cc";
    jint ret = InitGlobalJniVariables(jvm);
-@@ -32,6 +44,28 @@ extern "C" jint JNIEXPORT JNICALL JNI_OnLoad(JavaVM* jvm, void* reserved) {
+@@ -32,6 +48,37 @@ extern "C" jint JNIEXPORT JNICALL JNI_OnLoad(JavaVM* jvm, void* reserved) {
    RTC_CHECK(InitializeSSL()) << "Failed to InitializeSSL()";
    InitClassLoader(GetEnv());
  
@@ -394,12 +667,21 @@ index 05875b1b1458059c9298ac1e55813b1797744f11..b59a250c2161a0bab84c2fac0f57df40
 +           reinterpret_cast<void *>(Java_org_webrtc_audio_TtsAudioInjector_nativeGetAvailable)},
 +          {const_cast<char *>("nativeClear"), const_cast<char *>("()V"),
 +           reinterpret_cast<void *>(Java_org_webrtc_audio_TtsAudioInjector_nativeClear)},
++          {const_cast<char *>("nativeSetMicMuted"), const_cast<char *>("(Z)V"),
++           reinterpret_cast<void *>(Java_org_webrtc_audio_TtsAudioInjector_nativeSetMicMuted)},
++          {const_cast<char *>("nativeIsMicMuted"), const_cast<char *>("()Z"),
++           reinterpret_cast<void *>(Java_org_webrtc_audio_TtsAudioInjector_nativeIsMicMuted)},
 +      };
 +      jclass injector_class = env->FindClass("org/webrtc/audio/TtsAudioInjector");
 +      if (injector_class) {
 +        env->RegisterNatives(injector_class, methods,
 +            static_cast<int>(sizeof(methods) / sizeof(methods[0])));
 +        env->DeleteLocalRef(injector_class);
++      }
++      // 등록에 실패해도 공개된 JNI 심볼로 연결된다. 예외가 남으면 라이브러리 로드가 실패한다.
++      if (env->ExceptionCheck()) {
++        env->ExceptionDescribe();
++        env->ExceptionClear();
 +      }
 +    }
 +  }
@@ -408,10 +690,10 @@ index 05875b1b1458059c9298ac1e55813b1797744f11..b59a250c2161a0bab84c2fac0f57df40
  }
  
 diff --git a/sdk/android/src/jni/pc/audio_track.cc b/sdk/android/src/jni/pc/audio_track.cc
-index 1ec0f44e953bd136f918c89962f5bcfc955168c6..00a99611a6560f9f0e84d82bfd96f465bd5dc3f2 100644
+index 1ec0f44e953bd136f918c89962f5bcfc955168c6..5ae58eea0f2ee9f0e425104ac415bad604ff2c5d 100644
 --- a/sdk/android/src/jni/pc/audio_track.cc
 +++ b/sdk/android/src/jni/pc/audio_track.cc
-@@ -10,18 +10,105 @@
+@@ -10,18 +10,116 @@
  
  #include <jni.h>
  
@@ -435,6 +717,7 @@ index 1ec0f44e953bd136f918c89962f5bcfc955168c6..00a99611a6560f9f0e84d82bfd96f465
 +    jclass sink_class = jni->GetObjectClass(sink.obj());
 +    on_data_method_ = jni->GetMethodID(sink_class, "onData", "([BIIII)V");
 +    jni->DeleteLocalRef(sink_class);
++    ClearException(jni);
 +  }
 +  ~AudioSinkWrapper() override = default;
 +
@@ -444,7 +727,7 @@ index 1ec0f44e953bd136f918c89962f5bcfc955168c6..00a99611a6560f9f0e84d82bfd96f465
 +              size_t number_of_channels,
 +              size_t number_of_frames) override {
 +    const size_t bytes_per_sample = static_cast<size_t>(bits_per_sample / 8);
-+    if (bytes_per_sample == 0 || number_of_channels == 0) {
++    if (!on_data_method_ || bytes_per_sample == 0 || number_of_channels == 0) {
 +      return;
 +    }
 +    const size_t byte_count =
@@ -458,6 +741,7 @@ index 1ec0f44e953bd136f918c89962f5bcfc955168c6..00a99611a6560f9f0e84d82bfd96f465
 +        jni_zero::ScopedJavaLocalRef<jbyteArray>::Adopt(
 +            jni, jni->NewByteArray(static_cast<jsize>(byte_count)));
 +    if (!j_data.obj()) {
++      ClearException(jni);
 +      return;
 +    }
 +    jni->SetByteArrayRegion(
@@ -468,6 +752,7 @@ index 1ec0f44e953bd136f918c89962f5bcfc955168c6..00a99611a6560f9f0e84d82bfd96f465
 +                        static_cast<jint>(sample_rate),
 +                        static_cast<jint>(number_of_channels),
 +                        static_cast<jint>(number_of_frames));
++    ClearException(jni);
 +  }
 +
 +  void OnData(const void* audio_data,
@@ -481,6 +766,14 @@ index 1ec0f44e953bd136f918c89962f5bcfc955168c6..00a99611a6560f9f0e84d82bfd96f465
 +  }
 +
 + private:
++  // 예외를 남겨 두면 같은 스레드의 다음 JNI 호출에서 앱이 종료된다.
++  static void ClearException(JNIEnv* jni) {
++    if (jni->ExceptionCheck()) {
++      jni->ExceptionDescribe();
++      jni->ExceptionClear();
++    }
++  }
++
 +  const jni_zero::ScopedJavaGlobalRef<jobject> sink_;
 +  jmethodID on_data_method_;
 +};
