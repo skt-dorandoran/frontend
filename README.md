@@ -115,11 +115,11 @@ cp .env.example .env
 | --- | --- | --- | --- |
 | `API_BASE_URL` | O | backend HTTP 주소. `https://`로 시작 | backend를 배포한 주소 |
 | `WS_BASE_URL` | O | 실시간 STT WebSocket 주소. `wss://`로 시작 | backend와 같은 도메인 |
-| `SIGNALING_URL` | O | 통화 시그널링 WebSocket 주소. `wss://`로 시작 | 시그널링 서버를 배포한 주소 |
+| `SIGNALING_URL` | O | 통화 시그널링 WebSocket 주소. `wss://`로 시작 | backend의 `signaling` 서버를 배포한 주소. 접속 코드로 받은 토큰으로 연결 |
 | `WHISPER_X_BASE_URL` | | WhisperX 서버 주소. 비우면 실시간 STT 결과만 사용. `http://`는 debug 빌드에서만 가능 | ai 저장소의 서버를 실행한 주소. HTTP만 제공하므로 release에는 HTTPS 프록시(nginx, Caddy 등)를 거친 주소 사용 |
-| `STUN_URL` | | STUN 서버. 예) `stun:호스트:3478` | [coturn](https://github.com/coturn/coturn)을 설치한 서버 주소 |
-| `TURN_URLS` | | TURN 서버. 여러 개면 쉼표로 구분 | coturn 서버 주소에 `?transport=udp` 또는 `?transport=tcp`를 붙임 |
-| `TURN_USERNAME`, `TURN_PASSWORD` | | TURN 계정 | coturn 설정의 `user=이름:비밀번호` |
+| `STUN_URL` | | 예비 STUN 서버. 예) `stun:호스트:3478` | 비워 두면 됨. 앱이 통화할 때 backend에서 받음 |
+| `TURN_URLS` | | 예비 TURN 서버. 여러 개면 쉼표로 구분 | 비워 두면 됨. 앱이 통화할 때 backend에서 받음 |
+| `TURN_USERNAME`, `TURN_PASSWORD` | | 예비 TURN 계정 | 비워 두면 됨. APK에서 추출될 수 있음 |
 
 - 적용 순서: 같은 이름의 환경 변수 → `.env` → `local.properties`
 - 필수 값이 비어 있으면 release 빌드 실패. debug는 빌드만 되고 서버 연결 안 됨
@@ -187,7 +187,7 @@ gh variable set SIGNALING_URL
 | Variable | `API_BASE_URL`, `WS_BASE_URL`, `SIGNALING_URL` | O |
 | Variable | `WHISPER_X_BASE_URL`, `STUN_URL`, `TURN_URLS` | |
 
-Release의 APK는 누구나 받을 수 있어서 **TURN 계정을 등록하면 그대로 공개됩니다.** 서버에서 단기 TURN 계정을 발급하기 전까지는 비워 두는 것을 권장합니다. 대신 기기끼리 직접 연결이 안 되는 네트워크에서는 통화가 안 될 수 있습니다.
+`STUN_URL`, `TURN_URLS`, `TURN_USERNAME`, `TURN_PASSWORD`는 등록하지 않습니다. 앱이 통화할 때마다 backend(`GET /api/v1/call/ice-servers`)에서 서버 주소와 1시간짜리 TURN 계정을 받습니다. Release의 APK는 누구나 받을 수 있어서 **TURN 계정을 등록하면 그대로 공개됩니다.**
 
 ### 로컬에서 서명된 APK 만들기
 
@@ -209,7 +209,7 @@ RELEASE_KEY_ALIAS=tmate
 4. 전화가 오면 수신 화면이나 알림에서 **응답** 누르기 (누르기 전에는 연결 안 됨)
 5. 연결되면 **직접 말하기**, **AI 보정**, **텍스트 통화** 중 선택
 
-- 접속 코드를 건너뛰어도 전화는 되지만 자막과 AI 기능은 사용 불가. 나중에 **설정 > 접속 코드**에서 등록 가능
+- 접속 코드를 건너뛰면 전화, 자막, AI 기능 모두 사용 불가. 나중에 **설정 > 접속 코드**에서 등록 가능
 - 통화 화면에 접속 코드를 다시 입력하라는 안내가 나오면 등록이 만료됐거나 취소된 상태. 통화를 끝내고 **설정 > 접속 코드**에서 재입력
 - 코드를 다시 등록하거나 앱을 재설치하면 다른 기기로 처리되어 음성 클론 재학습 필요
 
