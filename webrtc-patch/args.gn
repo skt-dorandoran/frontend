@@ -9,4 +9,3 @@ treat_warnings_as_errors = false
 use_thin_lto = false
 symbol_level = 1
 enable_precompiled_headers = false
-use_libcxx_modules = false

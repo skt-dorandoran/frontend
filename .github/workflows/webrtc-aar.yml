@@ -123,9 +123,7 @@ jobs:
           is_debug=true
           [ "$BUILD_TYPE" = release ] && is_debug=false
           mkdir -p out/aar
-          # use_libcxx_modules는 이 리비전에 없는 설정이다. 남겨 두면 gn desc 출력에 경고가 섞여 라이선스 생성이 실패한다.
-          sed -e "/^use_libcxx_modules = /d" \
-              -e "s/^target_cpu = .*/target_cpu = \"$TARGET_CPU\"/" \
+          sed -e "s/^target_cpu = .*/target_cpu = \"$TARGET_CPU\"/" \
               -e "s/^is_debug = .*/is_debug = $is_debug/" \
               "$GITHUB_WORKSPACE/repo/webrtc-patch/args.gn" > out/aar/args.gn
           grep -qx "target_cpu = \"$TARGET_CPU\"" out/aar/args.gn
@@ -208,7 +206,7 @@ jobs:
             so="aar/jni/$abi/libjingle_peerconnection_so.so"
             readelf --dyn-syms -W "$so" | awk '$7 != "UND" {print $8}' > symbols.txt
             for name in JNI_OnLoad \
-              Java_org_webrtc_audio_TtsAudioInjector_native{PushPcm,GetAvailable,Clear} \
+              Java_org_webrtc_audio_TtsAudioInjector_native{PushPcm,GetAvailable,Clear,SetMicMuted,IsMicMuted} \
               Java_org_webrtc_AudioTrack_native{AddSink,RemoveSink,WrapSink,FreeSink}; do
               grep -qx "$name" symbols.txt || { echo "::error::$abi: $name 심볼 없음"; exit 1; }
             done
