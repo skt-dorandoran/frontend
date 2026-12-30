@@ -52,7 +52,7 @@ object VoiceCloneApi {
                 }
             }
         } catch (e: Exception) {
-            android.util.Log.e(TAG, "trainVoiceClone 예외: ${e.message}", e)
+            android.util.Log.e(TAG, "trainVoiceClone 예외: ${e.javaClass.simpleName}")
             null
         }
     }
@@ -84,7 +84,7 @@ object VoiceCloneApi {
                 }
             }
         } catch (e: Exception) {
-            android.util.Log.e(TAG, "deleteVoiceClone 예외: ${e.message}", e)
+            android.util.Log.e(TAG, "deleteVoiceClone 예외: ${e.javaClass.simpleName}")
             DeleteResult.FAILED
         }
     }

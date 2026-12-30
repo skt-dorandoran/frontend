@@ -118,12 +118,12 @@ class CallListeningService : Service() {
         persistLatestCallNumber(callerNumber)
         val now = System.currentTimeMillis()
         if (lastIncomingCallId == callId && (now - lastIncomingAt) < INCOMING_DEBOUNCE_MS) {
-            android.util.Log.d("CallListeningService", "Duplicate incoming ignored: callId=$callId")
+            android.util.Log.d("CallListeningService", "Duplicate incoming ignored")
             return
         }
         lastIncomingCallId = callId
         lastIncomingAt = now
-        android.util.Log.d("CallListeningService", "showIncomingCall: callId=$callId, roomId=$roomId")
+        android.util.Log.d("CallListeningService", "showIncomingCall")
         
         // WakeLock 획득 - 기기 화면 켜기
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager

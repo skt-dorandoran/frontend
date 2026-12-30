@@ -73,7 +73,7 @@ object AiSpeechCorrectionApi {
                 )
             }
         } catch (e: Exception) {
-            Log.e(TAG, "correct-speech exception: ${e.message}", e)
+            Log.e(TAG, "correct-speech exception: ${e.javaClass.simpleName}")
             null
         }
     }
