@@ -1,10 +1,12 @@
 package org.duckdns.dorandoran.callaiassistant.data
 
+import android.Manifest
 import android.content.Context
 import android.provider.CallLog
 import android.provider.ContactsContract
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.duckdns.dorandoran.callaiassistant.util.hasPermission
 import java.util.Date
 
 class CallLogRepository(private val context: Context) {
@@ -12,6 +14,7 @@ class CallLogRepository(private val context: Context) {
     data class ContactMatch(val name: String, val number: String)
 
     suspend fun getCallHistory(limit: Int = 100): List<CallLogItem> = withContext(Dispatchers.IO) {
+        if (!context.hasPermission(Manifest.permission.READ_CALL_LOG)) return@withContext emptyList()
         val calls = mutableListOf<CallLogItem>()
         val projection = arrayOf(
             CallLog.Calls._ID,
@@ -74,6 +77,7 @@ class CallLogRepository(private val context: Context) {
     }
 
     suspend fun getLatestCallPhoneNumber(): String? = withContext(Dispatchers.IO) {
+        if (!context.hasPermission(Manifest.permission.READ_CALL_LOG)) return@withContext null
         val projection = arrayOf(
             CallLog.Calls.NUMBER,
             CallLog.Calls.TYPE
@@ -110,7 +114,9 @@ class CallLogRepository(private val context: Context) {
     suspend fun searchContacts(query: String, limit: Int = 3): Pair<List<ContactMatch>, Int> =
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
-            if (trimmed.isBlank()) return@withContext Pair(emptyList(), 0)
+            if (trimmed.isBlank() || !context.hasPermission(Manifest.permission.READ_CONTACTS)) {
+                return@withContext Pair(emptyList(), 0)
+            }
 
             val digitsOnly = trimmed.filter { it.isDigit() }
             val namePattern = "%$trimmed%"
@@ -155,7 +161,7 @@ class CallLogRepository(private val context: Context) {
         }
 
     private fun getContactNameSync(phoneNumber: String): String? {
-        if (phoneNumber.isBlank()) return null
+        if (phoneNumber.isBlank() || !context.hasPermission(Manifest.permission.READ_CONTACTS)) return null
         val uri = ContactsContract.PhoneLookup.CONTENT_FILTER_URI.buildUpon()
             .appendPath(phoneNumber)
             .build()
