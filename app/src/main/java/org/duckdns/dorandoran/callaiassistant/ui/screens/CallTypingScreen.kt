@@ -1,12 +1,22 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.text.TextAutoSize
 import android.media.AudioManager
 import android.media.ToneGenerator
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
@@ -51,6 +61,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.imePadding
 import androidx.navigation.NavController
+import org.duckdns.dorandoran.callaiassistant.ui.components.CompactIconButton
+import org.duckdns.dorandoran.callaiassistant.ui.components.compactClickable
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.ui.components.AiNoticeBanner
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.R
@@ -92,9 +105,8 @@ fun CallTypingScreen(
     val callInfo by viewModel.callInfo.collectAsState()
     val messages by viewModel.messages.collectAsState()
     var inputText by remember { mutableStateOf(TextFieldValue()) }
-    val isDark = isSystemInDarkTheme()
-    val primaryBlue = Color(0xFF2F5BFF)
-    val typingBodyBackground = if (isDark) Color(0xFF111316) else Color(0xFFF8FBFF)
+    val colors = LocalAppColors.current
+    val typingBodyBackground = colors.typingBackground
     val context = LocalContext.current
     val contactsVersion = rememberContactsVersion(context)
     val textScale = SettingsStore.getCallTextScale(context)
@@ -132,6 +144,10 @@ fun CallTypingScreen(
     }
 
     val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    // 큰 글자에서는 입력줄이 76dp보다 높아진다.
+    var bottomBarHeight by remember { mutableStateOf(76.dp) }
+    val imeBottom = WindowInsets.ime
 
     DisposableEffect(webRtcManager) {
         webRtcManager.setTextCallModeActive(true)
@@ -251,327 +267,343 @@ fun CallTypingScreen(
                 .fillMaxSize()
                 .background(typingBodyBackground)
         ) {
-        // TopBar (고정)
-        TopAppBar(
-            title = {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 0.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Start
-                ) {
-                    RemoteVoiceWaveMini(
-                        level = remoteAudioLevel,
-                        modifier = Modifier.size(width = 20.dp, height = 18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = typingHeaderDisplayInfo.primary,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = callInfo.callTime,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            navigationIcon = {
-                IconButton(
-                    enabled = !isBackNavigationInProgress,
-                    onClick = {
-                        if (isBackNavigationInProgress) return@IconButton
-                        isBackNavigationInProgress = true
-                        val popped = navController.popBackStack()
-                        if (!popped) {
-                            isBackNavigationInProgress = false
-                        }
-                    }
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "뒤로가기"
-                    )
-                }
-            },
-            actions = {
-                IconButton(
-                    onClick = onEndCall,
-                    modifier = Modifier
-                        .padding(end = 20.dp)
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFEF3D3D))
-                        .padding(4.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_solar_phone_bold),
-                        contentDescription = "통화 종료",
-                        tint = Color.Unspecified,
-                        modifier = Modifier
-                            .size(25.3.dp)
-                            .offset(x = 2.dp)
-                    )
-                }
-            },
-            colors = TopAppBarDefaults.topAppBarColors(
-                containerColor = Color(0xFFFFFFFF)
-            )
-        )
-
-        aiNotice?.let {
-            AiNoticeBanner(
-                notice = it,
-                textScale = textScale,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
-            )
-        }
-
-        // 메시지 영역 (스크롤 가능)
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .background(typingBodyBackground)
-        ) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                reverseLayout = true
-            ) {
-                // 메시지를 역순으로 표시 (최신 메시지가 맨 아래)
-                items(displayMessages.size) { index ->
-                    val message = displayMessages[displayMessages.size - 1 - index]
+            // TopBar (고정)
+            TopAppBar(
+                title = {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (message.isFromMe) Arrangement.End else Arrangement.Start
-                    ) {
-                        if (!message.isFromMe) {
-                            RemoteMessageBubble(
-                                message = message,
-                                textScale = textScale,
-                                textFontWeight = FontWeight.SemiBold
-                            )
-                        } else {
-                            MyMessageBubble(
-                                message = message,
-                                textScale = textScale,
-                                textFontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 입력 블럭 바로 위 고정 AI 추천 답변
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(typingBodyBackground)
-                .padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            val refreshInfiniteTransition = rememberInfiniteTransition(label = "typing_refresh_rotation")
-            val refreshRotationAngle by refreshInfiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = -360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 800, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "typing_refresh_angle"
-            )
-            Row(
-                modifier = Modifier.padding(end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Lightbulb,
-                    contentDescription = "AI 추천",
-                    tint = Color(0xFFFFC107),
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = if (isSendingAiSuggestion) "AI 추천 답변 전송 중.." else "AI 추천 답변",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                IconButton(
-                    enabled = !isRefreshingAiSuggestions && !isInlineKeypadVisible,
-                    onClick = { viewModel.refreshAiSuggestions() },
-                    modifier = Modifier.size(22.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_redirect_refresh),
-                        contentDescription = "추천 새로고침",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
-                            .size(12.6.dp)
-                            .rotate(if (isRefreshingAiSuggestions) refreshRotationAngle else 0f)
-                    )
-                }
-            }
-
-            sharedSuggestions.forEach { suggestion ->
-                SuggestionButton(
-                    text = suggestion,
-                    isLoading = isRefreshingAiSuggestions,
-                    controlsEnabled = !isInlineKeypadVisible,
-                    useGradientBorder = true,
-                    modifier = Modifier.fillMaxWidth(0.62f),
-                    onClick = {
-                        if (isRefreshingAiSuggestions || suggestion.isBlank()) return@SuggestionButton
-                        sendMessageNow(suggestion)
+                            .fillMaxWidth()
+                            .padding(horizontal = 0.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Start
+                    ) {
+                        RemoteVoiceWaveMini(
+                            level = remoteAudioLevel,
+                            modifier = Modifier.size(width = 20.dp, height = 18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = typingHeaderDisplayInfo.primary,
+                            modifier = Modifier.weight(1f, fill = false),
+                            maxLines = 1,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 16.sp),
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = callInfo.callTime,
+                            softWrap = false,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
+                },
+                navigationIcon = {
+                    IconButton(
+                        enabled = !isBackNavigationInProgress,
+                        onClick = {
+                            if (isBackNavigationInProgress) return@IconButton
+                            isBackNavigationInProgress = true
+                            val popped = navController.popBackStack()
+                            if (!popped) {
+                                isBackNavigationInProgress = false
+                            }
+                        }
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "뒤로가기"
+                        )
+                    }
+                },
+                actions = {
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 20.dp)
+                            .size(36.dp)
+                            .compactClickable(onClick = onEndCall)
+                            .clip(CircleShape)
+                            .background(Color(0xFFEF3D3D))
+                            .padding(4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_solar_phone_bold),
+                            contentDescription = "통화 종료",
+                            tint = Color.Unspecified,
+                            modifier = Modifier
+                                .size(25.3.dp)
+                                .offset(x = 2.dp)
+                        )
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.panel
+                )
+            )
+
+            aiNotice?.let {
+                AiNoticeBanner(
+                    notice = it,
+                    textScale = textScale,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
                 )
             }
-        }
 
-        // BottomBar (고정)
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .imePadding(),
-            color = Color(0xFFFFFFFF),
-            shadowElevation = 0.dp
-        ) {
+            // 메시지 영역 (스크롤 가능)
             Box(
                 modifier = Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .background(typingBodyBackground)
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth()
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    reverseLayout = true
                 ) {
-                    val inputFieldBorderColor = Color(0xFFE8E8E8)
-                    if (visibleOneClickReplies.isNotEmpty() && !isInlineKeypadVisible) {
+                    // 메시지를 역순으로 표시 (최신 메시지가 맨 아래)
+                    items(displayMessages.size) { index ->
+                        val message = displayMessages[displayMessages.size - 1 - index]
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(oneClickScrollState)
-                                .padding(bottom = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = if (message.isFromMe) Arrangement.End else Arrangement.Start
                         ) {
-                            visibleOneClickReplies.forEach { reply ->
-                                OutlinedButton(
-                                    enabled = !isInlineKeypadVisible,
-                                    onClick = {
-                                        inputText = TextFieldValue(
-                                            text = reply,
-                                            selection = TextRange(reply.length)
-                                        )
-                                    },
-                                    border = BorderStroke(1.dp, inputFieldBorderColor),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = reply,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF2F3238),
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // 입력창 (항상 보이도록 오버레이 밖으로 분리)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = { isInlineKeypadVisible = !isInlineKeypadVisible },
-                            modifier = Modifier
-                                .height(52.dp)
-                                .width(36.dp)
-                                .align(Alignment.CenterVertically)
-                                .offset(y = 1.dp)
-                        ) {
-                            TypingKeypadDotsIcon(
-                                tint = if (isInlineKeypadVisible) primaryBlue else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(36.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(end = 8.dp)
-                        ) {
-                            val fieldShape = RoundedCornerShape(24.dp)
-                            val inputEnabled = inputText.text.isNotBlank() && !isSendingMessage && !isInlineKeypadVisible
-
-                            BasicTextField(
-                                value = inputText,
-                                onValueChange = { inputText = it },
-                                maxLines = 3,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(
-                                    color = MaterialTheme.colorScheme.onSurface
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .clip(fieldShape)
-                                    .border(1.dp, inputFieldBorderColor, fieldShape)
-                                    .background(Color(0xFFFFFFFF))
-                                    .padding(start = 16.dp, end = 58.dp)
-                            ) { innerTextField ->
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 52.dp),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                if (inputText.text.isEmpty()) {
-                                    Text(
-                                        text = "AI가 대신 말할 내용을 입력해주세요",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                innerTextField()
-                                }
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    val textToSend = inputText.text.trim()
-                                    if (textToSend.isEmpty()) return@IconButton
-                                    inputText = TextFieldValue()
-                                    sendMessageNow(textToSend)
-                                },
-                                modifier = Modifier
-                                    .align(Alignment.CenterEnd)
-                                    .size(43.2.dp),
-                                enabled = inputEnabled
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_send_blue),
-                                    contentDescription = "전송",
-                                    tint = Color.Unspecified,
-                                    modifier = Modifier
-                                        .size(32.4.dp)
-                                        .alpha(if (inputEnabled) 1f else 0.4f)
+                            if (!message.isFromMe) {
+                                RemoteMessageBubble(
+                                    message = message,
+                                    textScale = textScale,
+                                    textFontWeight = FontWeight.SemiBold
+                                )
+                            } else {
+                                MyMessageBubble(
+                                    message = message,
+                                    textScale = textScale,
+                                    textFontWeight = FontWeight.SemiBold
                                 )
                             }
                         }
                     }
                 }
             }
-        }
+
+            // 입력 블럭 바로 위 고정 AI 추천 답변
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(typingBodyBackground)
+                    // 추천 답변이 길어도 입력줄은 화면 안에 남긴다.
+                    .layout { measurable, constraints ->
+                        val reserved = imeBottom.getBottom(this) + (bottomBarHeight + 40.dp).roundToPx()
+                        val placeable = measurable.measure(
+                            constraints.copy(maxHeight = (constraints.maxHeight - reserved).coerceAtLeast(0))
+                        )
+                        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+                    }
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                val refreshInfiniteTransition = rememberInfiniteTransition(label = "typing_refresh_rotation")
+                val refreshRotationAngle by refreshInfiniteTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = -360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 800, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "typing_refresh_angle"
+                )
+                Row(
+                    modifier = Modifier.padding(end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lightbulb,
+                        contentDescription = "AI 추천",
+                        tint = Color(0xFFFFC107),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (isSendingAiSuggestion) "AI 추천 답변 전송 중.." else "AI 추천 답변",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    CompactIconButton(
+                        enabled = !isRefreshingAiSuggestions && !isInlineKeypadVisible,
+                        onClick = { viewModel.refreshAiSuggestions() },
+                        modifier = Modifier.size(22.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_redirect_refresh),
+                            contentDescription = "추천 새로고침",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(12.6.dp)
+                                .rotate(if (isRefreshingAiSuggestions) refreshRotationAngle else 0f)
+                        )
+                    }
+                }
+
+                sharedSuggestions.forEach { suggestion ->
+                    SuggestionButton(
+                        text = suggestion,
+                        isLoading = isRefreshingAiSuggestions,
+                        controlsEnabled = !isInlineKeypadVisible,
+                        useGradientBorder = true,
+                        modifier = Modifier.fillMaxWidth(0.62f),
+                        onClick = {
+                            if (isRefreshingAiSuggestions || suggestion.isBlank()) return@SuggestionButton
+                            sendMessageNow(suggestion)
+                        }
+                    )
+                }
+            }
+
+            // BottomBar (고정)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .onSizeChanged { bottomBarHeight = with(density) { it.height.toDp() } },
+                color = colors.panel,
+                shadowElevation = 0.dp
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val inputFieldBorderColor = colors.inputBorder
+                        if (visibleOneClickReplies.isNotEmpty() && !isInlineKeypadVisible) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(oneClickScrollState)
+                                    .padding(bottom = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                visibleOneClickReplies.forEach { reply ->
+                                    OutlinedButton(
+                                        enabled = !isInlineKeypadVisible,
+                                        onClick = {
+                                            inputText = TextFieldValue(
+                                                text = reply,
+                                                selection = TextRange(reply.length)
+                                            )
+                                        },
+                                        border = BorderStroke(1.dp, inputFieldBorderColor),
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = reply,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.textReply,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // 입력창 (항상 보이도록 오버레이 밖으로 분리)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CompactIconButton(
+                                onClick = { isInlineKeypadVisible = !isInlineKeypadVisible },
+                                modifier = Modifier
+                                    .height(52.dp)
+                                    .width(36.dp)
+                                    .align(Alignment.CenterVertically)
+                                    .offset(y = 1.dp)
+                            ) {
+                                TypingKeypadDotsIcon(
+                                    tint = if (isInlineKeypadVisible) colors.accentTyping else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(36.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
+                            ) {
+                                val fieldShape = RoundedCornerShape(24.dp)
+                                val inputEnabled = inputText.text.isNotBlank() && !isSendingMessage && !isInlineKeypadVisible
+
+                                BasicTextField(
+                                    value = inputText,
+                                    onValueChange = { inputText = it },
+                                    maxLines = 3,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 52.dp)
+                                        .clip(fieldShape)
+                                        .border(1.dp, inputFieldBorderColor, fieldShape)
+                                        .background(colors.panel)
+                                        .padding(start = 16.dp, end = 58.dp)
+                                ) { innerTextField ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 52.dp),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (inputText.text.isEmpty()) {
+                                            Text(
+                                                text = "AI가 대신 말할 내용을 입력해주세요",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = {
+                                        val textToSend = inputText.text.trim()
+                                        if (textToSend.isEmpty()) return@IconButton
+                                        inputText = TextFieldValue()
+                                        sendMessageNow(textToSend)
+                                    },
+                                    modifier = Modifier
+                                        .align(Alignment.CenterEnd)
+                                        .size(43.2.dp),
+                                    enabled = inputEnabled
+                                ) {
+                                    Icon(
+                                        painter = painterResource(id = R.drawable.ic_send_blue),
+                                        contentDescription = "전송",
+                                        tint = Color.Unspecified,
+                                        modifier = Modifier
+                                            .size(32.4.dp)
+                                            .alpha(if (inputEnabled) 1f else 0.4f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         AnimatedVisibility(
@@ -579,7 +611,7 @@ fun CallTypingScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(start = 0.dp, end = 0.dp, bottom = 76.dp)
+                .padding(start = 0.dp, end = 0.dp, bottom = if (bottomBarHeight > 77.dp) bottomBarHeight else 76.dp)
                 .zIndex(3f),
             enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
             exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
@@ -609,18 +641,23 @@ fun CallTypingScreen(
                         )
                     },
                 shape = keypadShape,
-                color = Color(0xFFFFFFFF).copy(alpha = 0.88f),
+                color = colors.panel.copy(alpha = 0.88f),
                 tonalElevation = 0.dp,
                 shadowElevation = 0.dp
             ) {
-                TypingModeKeypadContent(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 10.dp, end = 10.dp, top = 40.dp, bottom = 14.dp),
-                    onKeyPress = { key ->
-                        playTypingModeDtmfTone(toneGenerator, key)
-                    }
-                )
+                BoxWithConstraints {
+                    TypingModeKeypadContent(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 10.dp, end = 10.dp, top = 40.dp, bottom = 14.dp),
+                        // 위아래 여백 54dp와 간격 30dp를 뺀 높이를 네 줄이 나눠 쓴다.
+                        keySize = ((maxHeight - 84.dp) / 4).coerceIn(48.dp, 72.dp),
+                        onKeyPress = { key ->
+                            playTypingModeDtmfTone(toneGenerator, key)
+                        }
+                    )
+                }
             }
         }
     }
@@ -659,7 +696,7 @@ private fun SuggestionButton(
             containerColor = if (isLoading) {
                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
             } else {
-                Color.White
+                LocalAppColors.current.box
             },
             contentColor = if (isLoading) {
                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -676,7 +713,7 @@ private fun SuggestionButton(
             } else if (useGradientBorder) {
                 Color.Transparent
             } else {
-                Color(0xFFCCCCCC)
+                LocalAppColors.current.buttonBorder
             }
         )
     ) {
@@ -695,6 +732,7 @@ private fun SuggestionButton(
 @Composable
 private fun TypingModeKeypadContent(
     modifier: Modifier = Modifier,
+    keySize: Dp,
     onKeyPress: (Char) -> Unit
 ) {
     val dialPad = listOf(
@@ -721,6 +759,7 @@ private fun TypingModeKeypadContent(
                     ) {
                         TypingModeDialPadButton(
                             key = key,
+                            size = keySize,
                             onClick = {
                                 key.digit.firstOrNull()?.let { onKeyPress(it) }
                             }
@@ -735,11 +774,15 @@ private fun TypingModeKeypadContent(
 @Composable
 private fun TypingModeDialPadButton(
     key: TypingModeDialPadKey,
+    size: Dp,
     onClick: () -> Unit
 ) {
+    // 숫자와 두 줄 글자의 줄 높이를 합하면 60sp다. 키보다 커지면 같은 비율로 줄인다.
+    val textRatio = with(LocalDensity.current) { (size / 60.sp.toDp()).coerceAtMost(1f) }
+    fun TextStyle.fit() = if (textRatio == 1f) this else copy(fontSize = fontSize * textRatio, lineHeight = lineHeight * textRatio)
     Box(
         modifier = Modifier
-            .size(72.dp)
+            .size(size)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -749,19 +792,19 @@ private fun TypingModeDialPadButton(
         ) {
             Text(
                 text = key.digit,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.titleLarge.fit(),
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             if (key.hangul.isNotBlank() || key.latin.isNotBlank()) {
                 Text(
                     text = key.hangul,
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.fit(),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = key.latin.ifBlank { " " },
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.fit(),
                     color = if (key.latin.isBlank()) Color.Transparent else MaterialTheme.colorScheme.onSurface
                 )
             }
