@@ -242,6 +242,7 @@ WebRTC는 TTS 주입 기능을 넣은 커스텀 빌드라 공개 배포판으로
 ## 문서
 
 - [커스텀 WebRTC 사용 가이드](WEBRTC_CUSTOM_BUILD_GUIDE.md)
+- [커스텀 WebRTC 패치와 빌드 방법](webrtc-patch/README.md)
 - [TTS WebRTC 네이티브 믹싱 문제 해결 기록](TTS_WebRTC_Mixing_Solution.md)
 - [왜 커스텀 WebRTC에서만 TTS 믹싱이 동작하는가?](TTS_WebRTC_Mixing_Why_Custom_Works.md)
 - [음성 병합(Voice Merge) 작업 히스토리](voice_merge_history.md)

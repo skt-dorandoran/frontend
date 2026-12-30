@@ -1,0 +1,519 @@
+diff --git a/modules/audio_device/audio_device_buffer.cc b/modules/audio_device/audio_device_buffer.cc
+index ba064ed399921b5e8486e1922490bdfbcb78c2a7..a17ffeaa43791ef9df9df4e9914a6f35ebfcd4cb 100644
+--- a/modules/audio_device/audio_device_buffer.cc
++++ b/modules/audio_device/audio_device_buffer.cc
+@@ -14,6 +14,7 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <cstring>
++#include <atomic>
+ #include <optional>
+ 
+ #include "api/audio/audio_device_defines.h"
+@@ -28,6 +29,11 @@
+ #include "rtc_base/time_utils.h"
+ #include "rtc_base/timestamp_aligner.h"
+ #include "rtc_base/trace_event.h"
++
++// TTS PCM 믹싱용 함수 forward declaration
++namespace tts_injector_internal {
++  size_t GetNextTtsSamples(short* buf, size_t n);
++}
+ #include "system_wrappers/include/metrics.h"
+ 
+ namespace webrtc {
+@@ -262,9 +268,77 @@ int32_t AudioDeviceBuffer::SetRecordedBuffer(
+     size_t samples_per_channel,
+     std::optional<int64_t> capture_timestamp_ns) {
+   // Copy the complete input buffer to the local buffer.
++
+   const size_t old_size = rec_buffer_.size();
+   rec_buffer_.SetData(static_cast<const int16_t*>(audio_buffer),
+                       rec_channels_ * samples_per_channel);
++  // === TTS 믹싱: 마이크 입력에 TTS PCM을 ducking + limiter 방식으로 합성 ===
++  size_t total_samples = rec_buffer_.size();
++  std::vector<short> tts_buf(total_samples, 0);
++  size_t tts_samples = 0;
++  {
++    using namespace tts_injector_internal;
++    tts_samples = GetNextTtsSamples(tts_buf.data(), total_samples);
++  }
++  // Persistent state for smooth gain transitions and click-free high-pass filtering.
++  static float tts_envelope = 0.0f;
++  static float hp_prev_x = 0.0f;
++  static float hp_prev_y = 0.0f;
++  if (tts_samples > 0) {
++    // Avoid severe clipping/distortion on TTS by lowering live mic while TTS is present.
++    constexpr float kMicGainWhenTts = 0.28f;
++    constexpr float kTtsGain = 0.92f;
++    constexpr float kSoftLimitThreshold = 27000.0f;
++    const uint32_t rec_sample_rate_hz =
++        rec_sample_rate_.load(std::memory_order_relaxed);
++    const float ramp_samples = static_cast<float>(
++        (rec_sample_rate_hz > 0 ? rec_sample_rate_hz : 16000u) / 200u);  // ~5ms
++    const float env_step = ramp_samples > 0.0f ? (1.0f / ramp_samples) : 1.0f;
++    const int sample_rate =
++        static_cast<int>(rec_sample_rate_hz > 0 ? rec_sample_rate_hz : 16000u);
++    const float dt = 1.0f / static_cast<float>(sample_rate);
++    const float rc = 1.0f / (2.0f * 3.14159265f * 70.0f);
++    const float hp_alpha = rc / (rc + dt);
++
++    for (size_t i = 0; i < tts_samples; ++i) {
++      tts_envelope += env_step;
++      if (tts_envelope > 1.0f) {
++        tts_envelope = 1.0f;
++      }
++
++      const float tts_term =
++          static_cast<float>(tts_buf[i]) * kTtsGain * tts_envelope;
++      const float mic_gain = 1.0f - (1.0f - kMicGainWhenTts) * tts_envelope;
++      const float pre_hp =
++          static_cast<float>(rec_buffer_[i]) * mic_gain + tts_term;
++
++      // Remove low-frequency/DC components that can sound like low hum.
++      float mixed = hp_alpha * (hp_prev_y + pre_hp - hp_prev_x);
++      hp_prev_x = pre_hp;
++      hp_prev_y = mixed;
++
++      // Soft limiter before final clamp to reduce harsh clipping artifacts.
++      if (mixed > kSoftLimitThreshold) {
++        mixed = kSoftLimitThreshold + (mixed - kSoftLimitThreshold) * 0.2f;
++      } else if (mixed < -kSoftLimitThreshold) {
++        mixed = -kSoftLimitThreshold + (mixed + kSoftLimitThreshold) * 0.2f;
++      }
++
++      if (mixed > 32767.0f) mixed = 32767.0f;
++      if (mixed < -32768.0f) mixed = -32768.0f;
++      rec_buffer_[i] = static_cast<int16_t>(mixed);
++    }
++  } else {
++    // Decay envelope and reset filter state once TTS has fully stopped.
++    if (tts_envelope > 0.0f) {
++      tts_envelope -= 0.1f;
++      if (tts_envelope < 0.0f) {
++        tts_envelope = 0.0f;
++        hp_prev_x = 0.0f;
++        hp_prev_y = 0.0f;
++      }
++    }
++  }
+   // Keep track of the size of the recording buffer. Only updated when the
+   // size changes, which is a rare event.
+   if (old_size != rec_buffer_.size()) {
+diff --git a/sdk/android/BUILD.gn b/sdk/android/BUILD.gn
+index 21687fa76c68977139b15a78f4c919e678c93f8a..8719ad90729f62205e868617ab7209426626a459 100644
+--- a/sdk/android/BUILD.gn
++++ b/sdk/android/BUILD.gn
+@@ -1,3 +1,5 @@
++
++## 별도 tts_audio_injector_so 타겟 제거 (중복 방지)
+ # Copyright (c) 2016 The WebRTC project authors. All Rights Reserved.
+ #
+ # Use of this source code is governed by a BSD-style license
+@@ -126,11 +128,17 @@ if (is_android) {
+     ]
+   }
+ 
+-  rtc_shared_library("libjingle_peerconnection_so") {
+-    sources = [ "src/jni/jni_onload.cc" ]
++  shared_library("libjingle_peerconnection_so") {
++    sources = [
++      "src/jni/jni_onload.cc",
++      # TtsAudioInjector_jni.cc는 :audio_device_module_base에 포함되어 있음
++    ]
+ 
+-    suppressed_configs += [ "//build/config/android:hide_all_but_jni_onload" ]
++    # Export Java_org_webrtc_* JNI entrypoints (not only JNI_OnLoad).
++    # PeerConnectionFactory and other classes use dynamic JNI lookup.
++    configs -= [ "//build/config/android:hide_all_but_jni_onload" ]
+     configs += [ "//build/config/android:hide_all_but_jni" ]
++    
+     ldflags = [
+       "-lEGL",
+       "-Wl,--build-id",
+@@ -142,6 +150,7 @@ if (is_android) {
+       ":libjingle_peerconnection_metrics_default_jni",
+       ":native_api_jni",
+       ":video_egl_jni",
++      ":audio_device_module_base",
+       "../../pc:libjingle_peerconnection",
+       "../../rtc_base:checks",
+       "../../rtc_base:logging",
+@@ -283,6 +292,7 @@ if (is_android) {
+   rtc_android_library("peerconnection_java") {
+     visibility = [ "*" ]
+     sources = [
++      "api/org/webrtc/AudioSink.java",
+       "api/org/webrtc/AddIceObserver.java",
+       "api/org/webrtc/AudioFrameProcessor.java",
+       "api/org/webrtc/AudioProcessingFactory.java",
+@@ -461,6 +471,8 @@ if (is_android) {
+       "src/java/org/webrtc/audio/WebRtcAudioRecord.java",
+       "src/java/org/webrtc/audio/WebRtcAudioTrack.java",
+       "src/java/org/webrtc/audio/WebRtcAudioUtils.java",
++      "src/java/org/webrtc/audio/TtsAudioInjector.java",
++      "api/org/webrtc/AudioSink.java",
+     ]
+ 
+     deps = [
+@@ -1274,6 +1286,8 @@ if (current_os == "linux" || is_android) {
+ 
+     sources = [
+       "src/jni/audio_device/audio_common.h",
++      "src/jni/audio_device/TtsAudioInjector_jni.cc",
++      "src/jni/audio_device/TtsAudioInjector_jni.h",
+       "src/jni/audio_device/audio_device_module.cc",
+       "src/jni/audio_device/audio_device_module.h",
+     ]
+diff --git a/sdk/android/api/org/webrtc/AudioSink.java b/sdk/android/api/org/webrtc/AudioSink.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..a0de279c6b334f64a77c42a82ed7303ced1d7bc9
+--- /dev/null
++++ b/sdk/android/api/org/webrtc/AudioSink.java
+@@ -0,0 +1,14 @@
++package org.webrtc;
++
++/** Interface for receiving audio data from an AudioTrack. */
++public interface AudioSink {
++  /**
++   * Called when audio data is received.
++   * @param data PCM audio data, 16-bit signed, little endian.
++   * @param bitsPerSample Usually 16.
++   * @param sampleRateHz Usually 48000.
++   * @param numberOfChannels Usually 1 or 2.
++   * @param numberOfFrames Number of frames in this buffer.
++   */
++  void onData(byte[] data, int bitsPerSample, int sampleRateHz, int numberOfChannels, int numberOfFrames);
++}
+\ No newline at end of file
+diff --git a/sdk/android/api/org/webrtc/AudioTrack.java b/sdk/android/api/org/webrtc/AudioTrack.java
+index ca745db63467e07328eefebd3d9c71b4ddad1133..043427abb5a9206375ccf4019673dc6bac66e1f3 100644
+--- a/sdk/android/api/org/webrtc/AudioTrack.java
++++ b/sdk/android/api/org/webrtc/AudioTrack.java
+@@ -10,10 +10,16 @@
+ 
+ package org.webrtc;
+ 
++import java.util.IdentityHashMap;
++import java.util.Map;
++
+ /** Java wrapper for a C++ AudioTrackInterface */
+ public class AudioTrack extends MediaStreamTrack {
++  private final Map<AudioSink, Long> sinks;
++
+   public AudioTrack(long nativeTrack) {
+     super(nativeTrack);
++    sinks = new IdentityHashMap<AudioSink, Long>();
+   }
+ 
+   /** Sets the volume for the underlying MediaSource. Volume is a gain value in the range
+@@ -23,10 +29,38 @@ public class AudioTrack extends MediaStreamTrack {
+     nativeSetVolume(getNativeAudioTrack(), volume);
+   }
+ 
++  /** Adds an AudioSink to this track. */
++  public void addSink(AudioSink sink) {
++    if (sink == null) {
++      throw new IllegalArgumentException("The AudioSink is not allowed to be null");
++    }
++    if (!sinks.containsKey(sink)) {
++      final long nativeSink = nativeWrapSink(sink);
++      sinks.put(sink, nativeSink);
++      nativeAddSink(getNativeAudioTrack(), nativeSink);
++    }
++  }
++
++  /** Removes an AudioSink from this track. */
++  public void removeSink(AudioSink sink) {
++    if (sink == null) {
++      throw new IllegalArgumentException("The AudioSink is not allowed to be null.");
++    }
++    final Long nativeSink = sinks.remove(sink);
++    if (nativeSink != null) {
++      nativeRemoveSink(getNativeAudioTrack(), nativeSink);
++      nativeFreeSink(nativeSink);
++    }
++  }
++
+   /** Returns a pointer to webrtc::AudioTrackInterface. */
+   long getNativeAudioTrack() {
+     return getNativeMediaStreamTrack();
+   }
+ 
+   private static native void nativeSetVolume(long track, double volume);
++  private static native void nativeAddSink(long track, long nativeSink);
++  private static native void nativeRemoveSink(long track, long nativeSink);
++  private static native long nativeWrapSink(AudioSink sink);
++  private static native void nativeFreeSink(long sink);
+ }
+diff --git a/sdk/android/src/java/org/webrtc/audio/TtsAudioInjector.java b/sdk/android/src/java/org/webrtc/audio/TtsAudioInjector.java
+new file mode 100644
+index 0000000000000000000000000000000000000000..19c1fe269c41c3c763a4bf3724ca0d4ec67e5b37
+--- /dev/null
++++ b/sdk/android/src/java/org/webrtc/audio/TtsAudioInjector.java
+@@ -0,0 +1,9 @@
++package org.webrtc.audio;
++
++public final class TtsAudioInjector {
++  private TtsAudioInjector() {}
++
++  public static native void nativePushPcm(short[] pcm);
++  public static native void nativeClear();
++  public static native int nativeGetAvailable();
++}
+diff --git a/sdk/android/src/jni/audio_device/TtsAudioInjector_jni.cc b/sdk/android/src/jni/audio_device/TtsAudioInjector_jni.cc
+new file mode 100644
+index 0000000000000000000000000000000000000000..136efd97b58c82fb42ee5571dc6304450010c942
+--- /dev/null
++++ b/sdk/android/src/jni/audio_device/TtsAudioInjector_jni.cc
+@@ -0,0 +1,62 @@
++#include "sdk/android/src/jni/audio_device/TtsAudioInjector_jni.h"
++#include <jni.h>
++#include <mutex>
++#include <queue>
++#include <vector>
++
++namespace {
++// Leak-allocated to avoid global dtors in this build setup.
++std::mutex* GetTtsMutex() {
++    static std::mutex* m = new std::mutex();
++    return m;
++}
++
++std::queue<short>* GetTtsQueue() {
++    static std::queue<short>* q = new std::queue<short>();
++    return q;
++}
++}  // namespace
++
++namespace tts_injector_internal {
++size_t GetNextTtsSamples(short* buf, size_t n) {
++    std::lock_guard<std::mutex> lock(*GetTtsMutex());
++    size_t i = 0;
++    auto* q = GetTtsQueue();
++    while (i < n && !q->empty()) {
++        buf[i++] = q->front();
++        q->pop();
++    }
++    return i;
++}
++}  // namespace tts_injector_internal
++
++extern "C" {
++
++JNIEXPORT void JNICALL
++Java_org_webrtc_audio_TtsAudioInjector_nativePushPcm(JNIEnv* env, jclass, jshortArray pcm) {
++    jsize len = env->GetArrayLength(pcm);
++    std::vector<short> buf(len);
++    env->GetShortArrayRegion(pcm, 0, len, buf.data());
++    std::lock_guard<std::mutex> lock(*GetTtsMutex());
++    auto* q = GetTtsQueue();
++    for (short s : buf) {
++        if (q->size() < kMaxTtsPcmQueue) {
++            q->push(s);
++        }
++    }
++}
++
++JNIEXPORT jint JNICALL
++Java_org_webrtc_audio_TtsAudioInjector_nativeGetAvailable(JNIEnv*, jclass) {
++    std::lock_guard<std::mutex> lock(*GetTtsMutex());
++    return static_cast<jint>(GetTtsQueue()->size());
++}
++
++JNIEXPORT void JNICALL
++Java_org_webrtc_audio_TtsAudioInjector_nativeClear(JNIEnv*, jclass) {
++    std::lock_guard<std::mutex> lock(*GetTtsMutex());
++    std::queue<short> empty;
++    std::swap(*GetTtsQueue(), empty);
++}
++
++} // extern "C"
+diff --git a/sdk/android/src/jni/audio_device/TtsAudioInjector_jni.h b/sdk/android/src/jni/audio_device/TtsAudioInjector_jni.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..2becd7ee9ce7d5fdf9aadd6121d22875f831d471
+--- /dev/null
++++ b/sdk/android/src/jni/audio_device/TtsAudioInjector_jni.h
+@@ -0,0 +1,13 @@
++#ifndef SDK_ANDROID_SRC_JNI_AUDIO_DEVICE_TTSAUDIOINJECTOR_JNI_H_
++#define SDK_ANDROID_SRC_JNI_AUDIO_DEVICE_TTSAUDIOINJECTOR_JNI_H_
++
++#include <cstddef>
++
++// Keep queue bounded to avoid excessive injection latency.
++constexpr size_t kMaxTtsPcmQueue = 48000 * 2; // 최대 2초치 샘플
++
++namespace tts_injector_internal {
++size_t GetNextTtsSamples(short* buf, size_t n);
++}
++
++#endif  // SDK_ANDROID_SRC_JNI_AUDIO_DEVICE_TTSAUDIOINJECTOR_JNI_H_
+diff --git a/sdk/android/src/jni/jni_onload.cc b/sdk/android/src/jni/jni_onload.cc
+index 05875b1b1458059c9298ac1e55813b1797744f11..b59a250c2161a0bab84c2fac0f57df4098572c6d 100644
+--- a/sdk/android/src/jni/jni_onload.cc
++++ b/sdk/android/src/jni/jni_onload.cc
+@@ -15,6 +15,7 @@
+ #include "rtc_base/ssl_adapter.h"
+ #include "sdk/android/native_api/jni/class_loader.h"
+ #include "sdk/android/src/jni/jvm.h"
++#include "modules/utility/include/jvm_android.h"
+ 
+ #undef JNIEXPORT
+ #define JNIEXPORT __attribute__((visibility("default")))
+@@ -22,6 +23,17 @@
+ namespace webrtc {
+ namespace jni {
+ 
++// Forward declare TtsAudioInjector native symbols implemented elsewhere so we can
++// register them with RegisterNatives.
++extern "C" {
++JNIEXPORT void JNICALL
++Java_org_webrtc_audio_TtsAudioInjector_nativePushPcm(JNIEnv*, jclass, jshortArray);
++JNIEXPORT jint JNICALL
++Java_org_webrtc_audio_TtsAudioInjector_nativeGetAvailable(JNIEnv*, jclass);
++JNIEXPORT void JNICALL
++Java_org_webrtc_audio_TtsAudioInjector_nativeClear(JNIEnv*, jclass);
++}
++
+ extern "C" jint JNIEXPORT JNICALL JNI_OnLoad(JavaVM* jvm, void* reserved) {
+   RTC_LOG(LS_INFO) << "Entering JNI_OnLoad in jni_onload.cc";
+   jint ret = InitGlobalJniVariables(jvm);
+@@ -32,6 +44,28 @@ extern "C" jint JNIEXPORT JNICALL JNI_OnLoad(JavaVM* jvm, void* reserved) {
+   RTC_CHECK(InitializeSSL()) << "Failed to InitializeSSL()";
+   InitClassLoader(GetEnv());
+ 
++  // Register TtsAudioInjector native methods without relying on JVM::GetInstance()
++  // since it is initialized later during PeerConnectionFactory setup.
++  {
++    JNIEnv* env = GetEnv();
++    if (env) {
++      JNINativeMethod methods[] = {
++          {const_cast<char *>("nativePushPcm"), const_cast<char *>("([S)V"),
++           reinterpret_cast<void *>(Java_org_webrtc_audio_TtsAudioInjector_nativePushPcm)},
++          {const_cast<char *>("nativeGetAvailable"), const_cast<char *>("()I"),
++           reinterpret_cast<void *>(Java_org_webrtc_audio_TtsAudioInjector_nativeGetAvailable)},
++          {const_cast<char *>("nativeClear"), const_cast<char *>("()V"),
++           reinterpret_cast<void *>(Java_org_webrtc_audio_TtsAudioInjector_nativeClear)},
++      };
++      jclass injector_class = env->FindClass("org/webrtc/audio/TtsAudioInjector");
++      if (injector_class) {
++        env->RegisterNatives(injector_class, methods,
++            static_cast<int>(sizeof(methods) / sizeof(methods[0])));
++        env->DeleteLocalRef(injector_class);
++      }
++    }
++  }
++
+   return ret;
+ }
+ 
+diff --git a/sdk/android/src/jni/pc/audio_track.cc b/sdk/android/src/jni/pc/audio_track.cc
+index 1ec0f44e953bd136f918c89962f5bcfc955168c6..00a99611a6560f9f0e84d82bfd96f465bd5dc3f2 100644
+--- a/sdk/android/src/jni/pc/audio_track.cc
++++ b/sdk/android/src/jni/pc/audio_track.cc
+@@ -10,18 +10,105 @@
+ 
+ #include <jni.h>
+ 
++#include <limits>
++#include <optional>
++
+ #include "api/media_stream_interface.h"
+ #include "api/scoped_refptr.h"
+ #include "sdk/android/generated_peerconnection_jni/AudioTrack_jni.h"
++#include "sdk/android/native_api/jni/jvm.h"
++#include "sdk/android/src/jni/jni_helpers.h"
++#include "third_party/jni_zero/jni_zero.h"
+ 
+ namespace webrtc {
+ namespace jni {
+ 
++class AudioSinkWrapper : public AudioTrackSinkInterface {
++ public:
++  AudioSinkWrapper(JNIEnv* jni, const jni_zero::JavaRef<jobject>& sink)
++      : sink_(jni, sink) {
++    jclass sink_class = jni->GetObjectClass(sink.obj());
++    on_data_method_ = jni->GetMethodID(sink_class, "onData", "([BIIII)V");
++    jni->DeleteLocalRef(sink_class);
++  }
++  ~AudioSinkWrapper() override = default;
++
++  void OnData(const void* audio_data,
++              int bits_per_sample,
++              int sample_rate,
++              size_t number_of_channels,
++              size_t number_of_frames) override {
++    const size_t bytes_per_sample = static_cast<size_t>(bits_per_sample / 8);
++    if (bytes_per_sample == 0 || number_of_channels == 0) {
++      return;
++    }
++    const size_t byte_count =
++        number_of_frames * number_of_channels * bytes_per_sample;
++    if (byte_count > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
++      return;
++    }
++
++    JNIEnv* jni = AttachCurrentThreadIfNeeded();
++    jni_zero::ScopedJavaLocalRef<jbyteArray> j_data =
++        jni_zero::ScopedJavaLocalRef<jbyteArray>::Adopt(
++            jni, jni->NewByteArray(static_cast<jsize>(byte_count)));
++    if (!j_data.obj()) {
++      return;
++    }
++    jni->SetByteArrayRegion(
++        j_data.obj(), 0, static_cast<jsize>(byte_count),
++        reinterpret_cast<const jbyte*>(audio_data));
++    jni->CallVoidMethod(sink_.obj(), on_data_method_, j_data.obj(),
++                        static_cast<jint>(bits_per_sample),
++                        static_cast<jint>(sample_rate),
++                        static_cast<jint>(number_of_channels),
++                        static_cast<jint>(number_of_frames));
++  }
++
++  void OnData(const void* audio_data,
++              int bits_per_sample,
++              int sample_rate,
++              size_t number_of_channels,
++              size_t number_of_frames,
++              std::optional<int64_t> absolute_capture_timestamp_ms) override {
++    OnData(audio_data, bits_per_sample, sample_rate, number_of_channels,
++           number_of_frames);
++  }
++
++ private:
++  const jni_zero::ScopedJavaGlobalRef<jobject> sink_;
++  jmethodID on_data_method_;
++};
++
+ static void JNI_AudioTrack_SetVolume(JNIEnv*, jlong j_p, jdouble volume) {
+   scoped_refptr<AudioSourceInterface> source(
+       reinterpret_cast<AudioTrackInterface*>(j_p)->GetSource());
+   source->SetVolume(volume);
+ }
+ 
++static void JNI_AudioTrack_AddSink(JNIEnv*,
++                                   jlong j_native_track,
++                                   jlong j_native_sink) {
++  reinterpret_cast<AudioTrackInterface*>(j_native_track)
++      ->AddSink(reinterpret_cast<AudioTrackSinkInterface*>(j_native_sink));
++}
++
++static void JNI_AudioTrack_RemoveSink(JNIEnv*,
++                                      jlong j_native_track,
++                                      jlong j_native_sink) {
++  reinterpret_cast<AudioTrackInterface*>(j_native_track)
++      ->RemoveSink(reinterpret_cast<AudioTrackSinkInterface*>(j_native_sink));
++}
++
++static jlong JNI_AudioTrack_WrapSink(
++    JNIEnv* jni,
++    const jni_zero::JavaRef<jobject>& sink) {
++  return jlongFromPointer(new AudioSinkWrapper(jni, sink));
++}
++
++static void JNI_AudioTrack_FreeSink(JNIEnv*, jlong j_native_sink) {
++  delete reinterpret_cast<AudioSinkWrapper*>(j_native_sink);
++}
++
+ }  // namespace jni
+ }  // namespace webrtc

@@ -1,0 +1,12 @@
+target_os = "android"
+target_cpu = "arm64"
+is_debug = true
+rtc_include_tests = false
+rtc_build_examples = false
+android_static_analysis = "off"
+clang_use_chrome_plugins = false
+treat_warnings_as_errors = false
+use_thin_lto = false
+symbol_level = 1
+enable_precompiled_headers = false
+use_libcxx_modules = false
