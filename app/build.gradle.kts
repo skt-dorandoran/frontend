@@ -74,7 +74,7 @@ android {
 
         // NDK 설정
         ndk {
-            // webrtc-custom.aar에 x86 라이브러리가 없으므로 x86은 넣지 않는다.
+            // 32비트 x86 기기는 지원하지 않는다.
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
     }
@@ -150,7 +150,7 @@ dependencies {
 
     // sherpa-onnx TTS (Espeak)
     implementation(files("libs/sherpa-onnx-1.12.24.aar"))
-    implementation(files("libs/webrtc-custom.aar"))
+    implementation(libs.webrtc.android)
 }
 
 // 서버 주소가 빠졌거나 평문 주소라서 연결할 수 없는 배포용 APK가 만들어지지 않도록 막는다.

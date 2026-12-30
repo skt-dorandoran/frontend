@@ -24,9 +24,9 @@ import okhttp3.WebSocketListener
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
 import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import org.json.JSONObject
-import org.webrtc.AudioSink
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
+import org.webrtc.AudioTrackSink
 import org.webrtc.audio.AudioDeviceModule
 import org.webrtc.CandidatePairChangeEvent
 import org.webrtc.DataChannel
@@ -61,7 +61,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     // 상대방/내 오디오 STT 상태는 WebRtcManager 인스턴스별로 분리한다.
     private var remoteSttWsClient: org.duckdns.dorandoran.callaiassistant.stt.RealtimeTranscribeWsClient? = null
-    private var remoteAudioSink: AudioSink? = null
+    private var remoteAudioSink: AudioTrackSink? = null
     private var remoteAudioSinkAttachedTrack: AudioTrack? = null
     private var remoteSttHpPrevIn: Float = 0f
     private var remoteSttHpPrevOut: Float = 0f
@@ -283,13 +283,13 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         lastInterventionTriggeredAtMs = 0L
     }
 
-    private fun createRemoteAudioSink(): AudioSink {
-        return AudioSink { audioData, bitsPerSample, sampleRate, numberOfChannels, _ ->
-            val client = remoteSttWsClient ?: return@AudioSink
-            if (bitsPerSample != 16 || numberOfChannels <= 0) return@AudioSink
+    private fun createRemoteAudioSink(): AudioTrackSink {
+        val handler = AudioTrackSink { audioData, bitsPerSample, sampleRate, numberOfChannels, _, _ ->
+            val client = remoteSttWsClient ?: return@AudioTrackSink
+            if (bitsPerSample != 16 || numberOfChannels <= 0) return@AudioTrackSink
 
-            val shortBuf = java.nio.ByteBuffer
-                .wrap(audioData)
+            // audioData는 콜백이 끝나면 해제되는 메모리이므로 여기서 복사한다.
+            val shortBuf = audioData
                 .order(java.nio.ByteOrder.LITTLE_ENDIAN)
                 .asShortBuffer()
             val input = ShortArray(shortBuf.remaining())
@@ -324,8 +324,16 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
             }
             updateRemoteAudioLevel(sttPcm)
             val preprocessed = preprocessRemoteAudioForStt(sttPcm)
-            if (preprocessed.isEmpty()) return@AudioSink
+            if (preprocessed.isEmpty()) return@AudioTrackSink
             client.sendPcm16Mono16k(floatToPcm16Bytes(preprocessed))
+        }
+        // 네이티브 스레드로 예외가 나가면 앱이 종료되므로 여기서 막는다.
+        return AudioTrackSink { audioData, bitsPerSample, sampleRate, channels, frames, timestampMs ->
+            try {
+                handler.onData(audioData, bitsPerSample, sampleRate, channels, frames, timestampMs)
+            } catch (e: Exception) {
+                Log.e(TAG, "Remote audio frame dropped", e)
+            }
         }
     }
 
