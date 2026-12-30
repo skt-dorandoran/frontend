@@ -10,6 +10,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.webrtc.audio.AudioDeviceModule
 import org.webrtc.audio.JavaAudioDeviceModule
@@ -38,7 +39,8 @@ class CustomAudioDeviceModule private constructor(
         @Volatile
         private var micSamplesListener: ((data: ByteArray, sampleRate: Int, channelCount: Int, bitsPerSample: Int) -> Unit)? = null
         private val ttsInjectScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        @Volatile
+        // 취소된 주입 작업이 큐를 비운 뒤에 이전 TTS를 넣지 않도록, 넣기와 비우기를 함께 보호한다.
+        private val ttsQueueLock = Any()
         private var ttsInjectJob: Job? = null
         
         init {
@@ -81,13 +83,28 @@ class CustomAudioDeviceModule private constructor(
                 expanded
             }
 
-            val previousJob = ttsInjectJob
-            ttsInjectJob = ttsInjectScope.launch {
+            synchronized(ttsQueueLock) {
+                val previousJob = ttsInjectJob
+                ttsInjectJob = launchTtsInjection(previousJob, channelMatched, sampleRate, targetSampleRate, targetChannelCount)
+            }
+        }
+
+        private fun launchTtsInjection(
+            previousJob: Job?,
+            channelMatched: ShortArray,
+            sampleRate: Int,
+            targetSampleRate: Int,
+            targetChannelCount: Int
+        ): Job =
+            ttsInjectScope.launch {
                 if (previousJob != null && previousJob.isActive) {
                     previousJob.cancelAndJoin()
                 }
                 // 새 TTS가 시작되면 이전 잔여 큐는 비워 꼬임을 방지한다.
-                TtsAudioInjector.nativeClear()
+                synchronized(ttsQueueLock) {
+                    ensureActive()
+                    TtsAudioInjector.nativeClear()
+                }
 
                 // Push in paced 20ms chunks to avoid native queue overflow/drop.
                 val chunkSamples = ((targetSampleRate * targetChannelCount) / 50).coerceAtLeast(1) // 20ms
@@ -100,7 +117,11 @@ class CustomAudioDeviceModule private constructor(
                         delay(5)
                     }
                     val len = minOf(chunkSamples, channelMatched.size - offset)
-                    TtsAudioInjector.nativePushPcm(channelMatched.copyOfRange(offset, offset + len))
+                    val chunk = channelMatched.copyOfRange(offset, offset + len)
+                    synchronized(ttsQueueLock) {
+                        ensureActive()
+                        TtsAudioInjector.nativePushPcm(chunk)
+                    }
                     offset += len
                     pushed += len
                     delay(20)
@@ -112,7 +133,6 @@ class CustomAudioDeviceModule private constructor(
                         "(source=$sampleRate Hz, native queue=${TtsAudioInjector.nativeGetAvailable()})"
                 )
             }
-        }
         
         /**
          * 간단한 리샘플링 (Linear interpolation)
@@ -140,9 +160,11 @@ class CustomAudioDeviceModule private constructor(
          * TTS 큐 초기화
          */
         fun clearTtsQueue() {
-            ttsInjectJob?.cancel()
-            ttsInjectJob = null
-            TtsAudioInjector.nativeClear()
+            synchronized(ttsQueueLock) {
+                ttsInjectJob?.cancel()
+                ttsInjectJob = null
+                TtsAudioInjector.nativeClear()
+            }
             Log.d(TAG, "TTS queue cleared (inject job canceled)")
         }
 
