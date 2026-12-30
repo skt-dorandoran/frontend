@@ -1,0 +1,163 @@
+package org.duckdns.dorandoran.callaiassistant.screens
+
+import android.app.Activity
+import android.view.ViewGroup
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.test.core.app.ApplicationProvider
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import kotlin.math.max
+import kotlin.math.min
+
+private const val STATUS_BAR_DP = 24
+private const val NAVIGATION_BAR_DP = 48
+
+/** 화면마다 크기, 글자 크기, 테마를 바꿔 그리고 잘림, 화면 밖 이탈, 겹침을 센다. */
+@RunWith(ParameterizedRobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(
+    sdk = [35],
+    application = ScreenTestApp::class,
+    shadows = [ShadowWebRtcManager::class, ShadowTtsManager::class],
+    instrumentedPackages = [
+        "org.duckdns.dorandoran.callaiassistant.webrtc",
+        "org.duckdns.dorandoran.callaiassistant.tts"
+    ]
+)
+class ScreenMatrixTest(private val screen: String, private val size: String, private val theme: String, private val font: Float) {
+
+    @get:Rule
+    val rule = createEmptyComposeRule()
+
+    @Test
+    fun draw() {
+        val case = screenCases.first { it.name == screen }
+        RuntimeEnvironment.setQualifiers("${sizes.getValue(size)}-$theme")
+        RuntimeEnvironment.setFontScale(font)
+        case.prepare(ApplicationProvider.getApplicationContext())
+
+        val controller = Robolectric.buildActivity(case.activity).setup()
+        val activity = controller.get()
+        case.show(activity)
+        rule.waitForIdle()
+        dispatchInsets(activity, case)
+        rule.waitForIdle()
+        case.act(rule)
+        rule.waitForIdle()
+        dispatchInsets(activity, case)
+        rule.waitForIdle()
+
+        val name = "${screen}_${size}_${theme}_$font"
+        activity.window.decorView.captureRoboImage("build/outputs/screens/$name.png")
+        val problems = findProblems()
+        File("build/outputs/screens/$name.txt").writeText(problems.joinToString("\n"))
+        controller.pause().stop().destroy()
+    }
+
+    private fun dispatchInsets(activity: Activity, case: ScreenCase) {
+        val density = activity.resources.displayMetrics.density
+        fun px(dp: Int) = (dp * density).toInt()
+        val navigation = if (case.hidesNavigationBar) 0 else px(NAVIGATION_BAR_DP)
+        val insets = WindowInsetsCompat.Builder()
+            .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, px(STATUS_BAR_DP), 0, 0))
+            .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, navigation))
+            .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, px(case.keyboardHeightDp)))
+            .build()
+        val content = activity.findViewById<ViewGroup>(android.R.id.content)
+        for (i in 0 until content.childCount) ViewCompat.dispatchApplyWindowInsets(content.getChildAt(i), insets)
+    }
+
+    private fun findProblems(): List<String> {
+        val nodes = mutableListOf<SemanticsNode>()
+        fun collect(node: SemanticsNode) {
+            nodes += node
+            node.children.forEach(::collect)
+        }
+        rule.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().forEach(::collect)
+
+        val targets = nodes.filter { it.label().isNotBlank() || SemanticsActions.OnClick in it.config }
+        val problems = mutableListOf<String>()
+        for (node in targets) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+            if (layouts.any { it.hasVisualOverflow || (0 until it.lineCount).any(it::isLineEllipsized) }) {
+                problems += "cut,${node.label()}"
+            }
+            val clipped = node.boundsInRoot
+            val lost = max(node.size.width - clipped.width, node.size.height - clipped.height)
+            if (!node.isInScrollable() && (lost > 2f || node.size.width == 0 || node.size.height == 0)) {
+                problems += "outside,${node.label()}"
+            }
+        }
+        for (i in targets.indices) for (j in i + 1 until targets.size) {
+            val a = targets[i]
+            val b = targets[j]
+            if (a.isAncestorOf(b) || b.isAncestorOf(a)) continue
+            val x = min(a.boundsInRoot.right, b.boundsInRoot.right) - max(a.boundsInRoot.left, b.boundsInRoot.left)
+            val y = min(a.boundsInRoot.bottom, b.boundsInRoot.bottom) - max(a.boundsInRoot.top, b.boundsInRoot.top)
+            if (x > 3f && y > 3f) problems += "overlap,${a.label()} / ${b.label()}"
+        }
+        return problems
+    }
+
+    private fun SemanticsNode.label(): String {
+        val text = config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }
+        val description = config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ")
+        return (text ?: description).orEmpty().replace("\n", " ").take(30)
+    }
+
+    private fun SemanticsNode.isInScrollable(): Boolean = generateSequence(parent) { it.parent }.any {
+        SemanticsProperties.VerticalScrollAxisRange in it.config || SemanticsProperties.HorizontalScrollAxisRange in it.config
+    }
+
+    private fun SemanticsNode.isAncestorOf(other: SemanticsNode): Boolean =
+        generateSequence(other.parent) { it.parent }.any { it.id == id }
+
+    companion object {
+        private val sizes = linkedMapOf(
+            "320x640" to "w320dp-h640dp-port-480dpi",
+            "360x640" to "w360dp-h640dp-port-320dpi",
+            "360x780" to "w360dp-h780dp-port-480dpi",
+            "393x852" to "w393dp-h852dp-port-440dpi",
+            "412x915" to "w412dp-h915dp-port-420dpi",
+            "673x841" to "w673dp-h841dp-port-420dpi",
+            "800x1280" to "w800dp-h1280dp-port-240dpi",
+            "1280x800" to "w1280dp-h800dp-land-240dpi",
+            "412x400" to "w412dp-h400dp-land-420dpi"
+        )
+        private val darkSizes = setOf("320x640", "360x780", "412x915", "673x841", "1280x800")
+
+        /** 전체 조합은 오래 걸리므로 SCREEN_MATRIX=full일 때만 돌린다. */
+        @JvmStatic
+        @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1} {2} {3}")
+        fun parameters(): List<Array<Any>> {
+            val full = System.getenv("SCREEN_MATRIX") == "full"
+            return screenCases.flatMap { case ->
+                sizes.keys.flatMap { size ->
+                    listOf("notnight", "night").flatMap { theme ->
+                        listOf(1f, 2f).map { font -> arrayOf<Any>(case.name, size, theme, font) }
+                    }
+                }
+            }.filter { (_, size, theme, font) ->
+                if (full) theme == "notnight" || size in darkSizes else size == "320x640" && theme == "night" && font == 2f
+            }
+        }
+    }
+}
