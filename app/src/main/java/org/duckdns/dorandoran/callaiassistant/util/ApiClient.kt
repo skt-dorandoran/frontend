@@ -6,7 +6,9 @@ import org.duckdns.dorandoran.callaiassistant.auth.AuthApi
 import org.duckdns.dorandoran.callaiassistant.auth.AuthInterceptor
 import org.duckdns.dorandoran.callaiassistant.auth.AuthRepository
 import org.duckdns.dorandoran.callaiassistant.auth.KeystoreTokenStore
+import org.duckdns.dorandoran.callaiassistant.webrtc.IceServerRepository
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /** 앱이 함께 쓰는 HTTP 클라이언트와 인증 상태. [init]은 [Application][android.app.Application]에서 한 번 부른다. */
 object ApiClient {
@@ -31,12 +33,22 @@ object ApiClient {
                     auth = auth,
                     backendUrls = listOf(
                         NetworkUrlUtil.DORANDORAN_HTTPS_BASE_URL,
-                        NetworkUrlUtil.DORANDORAN_WSS_BASE_URL
+                        NetworkUrlUtil.DORANDORAN_WSS_BASE_URL,
+                        NetworkUrlUtil.SIGNALING_URL
                     ),
                     requestRefresh = ::refreshTokenIfNeeded
                 )
             )
             .build()
+    }
+
+    /** 통화 시그널링 전용. 네트워크가 바뀌어 조용히 끊긴 연결을 찾아 다시 연결할 수 있게 한다. */
+    val signaling: OkHttpClient by lazy {
+        backend.newBuilder().pingInterval(30, TimeUnit.SECONDS).build()
+    }
+
+    val iceServers: IceServerRepository by lazy {
+        IceServerRepository(backend, NetworkUrlUtil.DORANDORAN_HTTPS_BASE_URL)
     }
 
     fun init(context: Context) {
