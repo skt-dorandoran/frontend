@@ -1,0 +1,217 @@
+package org.duckdns.dorandoran.callaiassistant.ui.theme
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+
+/** 앱에서 쓰는 색. 라이트 값은 시안에서 정한 값이고, 다크 값은 같은 자리에 쓰는 색이다. */
+@Immutable
+data class AppColors(
+    // 배경
+    val background: Color, // 화면 바탕
+    val callBackground: Color, // 통화와 수신 화면 바탕
+    val typingBackground: Color, // 텍스트 통화 화면 바탕
+    val panel: Color, // 통화 화면 아래 판, 상단바, 입력줄
+    val box: Color, // 판 위의 상자와 버튼
+    val phoneField: Color, // 번호 입력칸
+    val consentBox: Color, // 전체 동의 상자
+    val tabTrack: Color, // 하단 전환 막대
+    val tabSelected: Color, // 선택된 탭
+    val bubbleMine: Color, // 내 말풍선과 안내 알약
+    val bubbleRemote: Color, // 상대방 말풍선
+    val modeHint: Color, // 모드 전환 안내
+    val notice: Color, // 자막 사용 불가 안내
+    // 글자
+    val textStrong: Color,
+    val textTitle: Color,
+    val textItem: Color,
+    val textSection: Color,
+    val textBubble: Color,
+    val textReply: Color,
+    val textGuide: Color,
+    val textControl: Color,
+    val textMuted: Color,
+    val textIncoming: Color,
+    val textCallInfo: Color,
+    val textSuggestion: Color,
+    val textOption: Color,
+    val textConsent: Color,
+    val textDescription: Color,
+    val textHint: Color,
+    val textPlaceholder: Color,
+    val textNotice: Color,
+    val textError: Color,
+    val textFailure: Color,
+    val textMatch: Color, // 검색어와 일치하는 번호
+    val textBrand: Color, // 온보딩 제목과 설정 아이콘
+    val textLink: Color, // 입력칸 강조
+    // 선과 아이콘
+    val divider: Color,
+    val boxBorder: Color,
+    val inputBorder: Color,
+    val buttonBorder: Color,
+    val callButtonBorder: Color,
+    val track: Color, // 스위치와 슬라이더
+    val checkOff: Color,
+    val optionOff: Color,
+    val chevron: Color,
+    val scrollbar: Color,
+    val iconControl: Color,
+    val iconPlaceholder: Color,
+    // 강조색. 다크에서는 흰 글자의 대비가 모자란 것만 같은 색상에서 어둡게 한다
+    val accentCall: Color, // 통화 모드 버튼
+    val accentCallIcon: Color,
+    val accentTyping: Color,
+    val accentOnboarding: Color,
+    val accentSettings: Color,
+    val accentPermission: Color,
+    val accentSave: Color,
+    val accentTraining: Color,
+    val accept: Color,
+    val brandStart: Color,
+    val brandEnd: Color,
+    val trainingStart: Color,
+    val trainingEnd: Color,
+    val trainingClose: Color,
+    val correctionStart: Color,
+    val correctionMiddle: Color,
+    val correctionEnd: Color,
+)
+
+val LightAppColors = AppColors(
+    background = Color(0xFFFFFFFF),
+    callBackground = Color(0xFFF8FBFF),
+    typingBackground = Color(0xFFF8FBFF),
+    panel = Color(0xFFFFFFFF),
+    box = Color(0xFFFFFFFF),
+    phoneField = Color(0xFFF5F5F5),
+    consentBox = Color(0xFFF4F5F9),
+    tabTrack = Color(0xFFF4F5F8),
+    tabSelected = Color(0xFFFFFFFF),
+    bubbleMine = Color(0xFFEEF5FF),
+    bubbleRemote = Color(0xFFFFFFFF),
+    modeHint = Color(0xFFEFF2FF),
+    notice = Color(0xFFFFF3D6),
+    textStrong = Color(0xFF000000),
+    textTitle = Color(0xFF1D1D1F),
+    textItem = Color(0xFF1A1A1A),
+    textSection = Color(0xFF202020),
+    textBubble = Color(0xFF111111),
+    textReply = Color(0xFF2F3238),
+    textGuide = Color(0xFF5D5D5D),
+    textControl = Color(0xFF5E5E5E),
+    textMuted = Color(0xFF73777F),
+    textIncoming = Color(0xFF777B83),
+    textCallInfo = Color(0xFF7B8089),
+    textSuggestion = Color(0xFF727272),
+    textOption = Color(0xFF808080),
+    textConsent = Color(0xFF858C9F),
+    textDescription = Color(0xFF888888),
+    textHint = Color(0xFF999999),
+    textPlaceholder = Color(0xFF9A9A9A),
+    textNotice = Color(0xFF5C3B00),
+    textError = Color(0xFFD32F2F),
+    textFailure = Color(0xFFFF0000),
+    textMatch = Color(0xFF2E7D32),
+    textBrand = Color(0xFF323683),
+    textLink = Color(0xFF4C6FFF),
+    divider = Color(0xFFF0F0F0),
+    boxBorder = Color(0xFFEAEAEA),
+    inputBorder = Color(0xFFE8E8E8),
+    buttonBorder = Color(0xFFCCCCCC),
+    callButtonBorder = Color(0xFFEEF0F5),
+    track = Color(0xFFE0E0E0),
+    checkOff = Color(0xFFDDDDDD),
+    optionOff = Color(0xFFD9D9D9),
+    chevron = Color(0xFFD0D0D0),
+    scrollbar = Color(0x664A4A4A),
+    iconControl = Color(0xFF5D5E62),
+    iconPlaceholder = Color(0xFF7A7A7A),
+    accentCall = Color(0xFF3395FF),
+    accentCallIcon = Color(0xFF3395FF),
+    accentTyping = Color(0xFF2F5BFF),
+    accentOnboarding = Color(0xFF4C6FFF),
+    accentSettings = Color(0xFF537CEC),
+    accentPermission = Color(0xFF4263EA),
+    accentSave = Color(0xFF4B7BF5),
+    accentTraining = Color(0xFF4A7BF7),
+    accept = Color(0xFF11C56F),
+    brandStart = Color(0xFFA962FF),
+    brandEnd = Color(0xFF5DEECB),
+    trainingStart = Color(0xCCA371FE),
+    trainingEnd = Color(0xFF74A5FA),
+    trainingClose = Color(0xFF000000),
+    correctionStart = Color(0xFF9A7BFF),
+    correctionMiddle = Color(0xFF87B7FF),
+    correctionEnd = Color(0xFF6FE0C8)
+)
+
+val DarkAppColors = AppColors(
+    background = Color(0xFF111316),
+    callBackground = Color(0xFF0E0F13),
+    typingBackground = Color(0xFF111316),
+    panel = Color(0xFF1B1D24),
+    box = Color(0xFF252832),
+    phoneField = Color(0xFF252832),
+    consentBox = Color(0xFF1F222A),
+    tabTrack = Color(0xFF1F222A),
+    tabSelected = Color(0xFF3A3E49),
+    bubbleMine = Color(0xFF1F3354),
+    bubbleRemote = Color(0xFF252832),
+    modeHint = Color(0xFF1F3354),
+    notice = Color(0xFF3A2E12),
+    textStrong = Color(0xFFF2F3F5),
+    textTitle = Color(0xFFF2F3F5),
+    textItem = Color(0xFFF2F3F5),
+    textSection = Color(0xFFF2F3F5),
+    textBubble = Color(0xFFF2F3F5),
+    textReply = Color(0xFFE8EAF0),
+    textGuide = Color(0xFFC2C5CC),
+    textControl = Color(0xFFC2C5CC),
+    textMuted = Color(0xFFA5A8B0),
+    textIncoming = Color(0xFFA5A8B0),
+    textCallInfo = Color(0xFFA5A8B0),
+    textSuggestion = Color(0xFFA5A8B0),
+    textOption = Color(0xFFA5A8B0),
+    textConsent = Color(0xFFA5ABBD),
+    textDescription = Color(0xFFA5A8B0),
+    textHint = Color(0xFFA5A8B0),
+    textPlaceholder = Color(0xFFA5A8B0),
+    textNotice = Color(0xFFFFE2A8),
+    textError = Color(0xFFFF8A80),
+    textFailure = Color(0xFFFF8A80),
+    textMatch = Color(0xFF81C784),
+    textBrand = Color(0xFFB4B8FF),
+    textLink = Color(0xFF8FA4FF),
+    divider = Color(0xFF2A2D35),
+    boxBorder = Color(0xFF3C3F48),
+    inputBorder = Color(0xFF3C3F48),
+    buttonBorder = Color(0xFF5A5F6B),
+    callButtonBorder = Color(0xFF3C3F48),
+    track = Color(0xFF4A4E58),
+    checkOff = Color(0xFF6B707C),
+    optionOff = Color(0xFF6B707C),
+    chevron = Color(0xFF6B707C),
+    scrollbar = Color(0x66C2C5CC),
+    iconControl = Color(0xFFE8EAF0),
+    iconPlaceholder = Color(0xFFA5A8B0),
+    accentCall = Color(0xFF0071EB),
+    accentCallIcon = Color(0xFF3395FF),
+    accentTyping = Color(0xFF2F5BFF),
+    accentOnboarding = Color(0xFF4065FF),
+    accentSettings = Color(0xFF3D6BEA),
+    accentPermission = Color(0xFF4263EA),
+    accentSave = Color(0xFF346AF4),
+    accentTraining = Color(0xFF336AF6),
+    accept = Color(0xFF0EA75E),
+    brandStart = Color(0xFFA962FF),
+    brandEnd = Color(0xFF11A581),
+    trainingStart = Color(0xFF5B34B0),
+    trainingEnd = Color(0xFF2553A8),
+    trainingClose = Color(0xFFFFFFFF),
+    correctionStart = Color(0xFF7B52FF),
+    correctionMiddle = Color(0xFF096BFF),
+    correctionEnd = Color(0xFF1C836D)
+)
+
+val LocalAppColors = staticCompositionLocalOf { LightAppColors }
