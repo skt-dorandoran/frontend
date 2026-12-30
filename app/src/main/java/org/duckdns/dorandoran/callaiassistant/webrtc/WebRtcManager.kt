@@ -113,8 +113,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     private var localEchoGuardActive: Boolean = false
     @Volatile
     private var localEchoGuardHoldUntilMs: Long = 0L
-    @Volatile
-    private var localTxUserEnabled: Boolean = true
+    private val micTransmitControl = MicTransmitControl()
     @Volatile
     private var localTxEchoSuppressed: Boolean = false
     @Volatile
@@ -276,7 +275,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         localEchoGuardHoldUntilMs = 0L
         localTxEchoSuppressed = false
         localTxEchoSuppressHoldUntilMs = 0L
-        applyLocalAudioTrackEnabled()
+        micTransmitControl.setEchoSuppressed(false)
         localSilenceDetectedAtMs = 0L
         localLastSilenceDurationSec = 0.0
         interventionSuppressedUntilMs = 0L
@@ -455,14 +454,8 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     }
 
     fun setLocalAudioTransmissionEnabled(enabled: Boolean) {
-        localTxUserEnabled = enabled
-        applyLocalAudioTrackEnabled()
+        micTransmitControl.setUserEnabled(enabled)
         log("Local audio transmission user=${if (enabled) "enabled" else "muted"}")
-    }
-
-    private fun applyLocalAudioTrackEnabled() {
-        val shouldEnable = localTxUserEnabled && !localTxEchoSuppressed
-        localAudioTrack?.setEnabled(shouldEnable)
     }
 
     fun setSpeakerphoneHint(enabled: Boolean) {
@@ -594,7 +587,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                 localTxEchoSuppressHoldUntilMs = now + 280L
                 if (!localTxEchoSuppressed) {
                     localTxEchoSuppressed = true
-                    applyLocalAudioTrackEnabled()
+                    micTransmitControl.setEchoSuppressed(true)
                     log("Local uplink temporarily suppressed (echo-loop guard)")
                 }
             } else if (now > localEchoGuardHoldUntilMs) {
@@ -607,7 +600,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
 
         if (localTxEchoSuppressed && now > localTxEchoSuppressHoldUntilMs) {
             localTxEchoSuppressed = false
-            applyLocalAudioTrackEnabled()
+            micTransmitControl.setEchoSuppressed(false)
             log("Local uplink restored (echo-loop guard)")
         }
 
@@ -958,8 +951,9 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
             mandatory.add(MediaConstraints.KeyValuePair("googHighpassFilter", "true"))
         }
         audioSource = factory.createAudioSource(constraints)
-        localAudioTrack = factory.createAudioTrack("audio0", audioSource)
-        applyLocalAudioTrackEnabled()
+        val audioTrack = factory.createAudioTrack("audio0", audioSource)
+        localAudioTrack = audioTrack
+        micTransmitControl.attach { enabled -> audioTrack.setEnabled(enabled) }
         log("Local audio track created: enabled=${localAudioTrack?.enabled()}")
 
         peerConnection = factory.createPeerConnection(rtcConfig, object : PeerConnection.Observer {
@@ -1314,6 +1308,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
             webSocket = null
         }
 
+        micTransmitControl.detach()
         peerConnection?.close()
         peerConnection = null
         stopRemoteStt()
