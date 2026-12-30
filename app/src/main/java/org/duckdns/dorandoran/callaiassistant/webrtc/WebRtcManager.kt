@@ -16,12 +16,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
+import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import org.json.JSONObject
 import org.webrtc.AudioSource
@@ -44,18 +44,12 @@ const val WEBRTC_ROOM_ID = "dorandoran-room"
 
 /**
  * WebRTC + coturn 시그널링 및 PeerConnection 관리
- * 서버 주소와 TURN 계정은 빌드 설정(.env)에서 주입한다.
+ * 시그널링 주소는 빌드 설정(.env)에서, STUN/TURN 서버와 계정은 백엔드에서 받는다.
  */
 class WebRtcManager(private val context: Context, private val signalingManager: CallSignalingManager? = null) {
 
     companion object {
         private const val TAG = "WebRtcManager"
-        private val ICE_SERVERS = IceServerConfig.fromBuildConfig().map { server ->
-            PeerConnection.IceServer.builder(server.url)
-                .setUsername(server.username)
-                .setPassword(server.password)
-                .createIceServer()
-        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -871,10 +865,10 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
             .url(NetworkUrlUtil.SIGNALING_URL)
             .build()
 
-        val client = OkHttpClient.Builder()
-            .build()
+        // 통화할 때마다 유효한 TURN 계정을 준비한다. 받지 못해도 통화는 그대로 시도한다.
+        ApiClient.iceServers.refreshIfNeeded()
 
-        webSocket = client.newWebSocket(request, object : WebSocketListener() {
+        webSocket = ApiClient.signaling.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 log("WS connected")
                 _connectionState.value = WebRtcConnectionState.CONNECTED
@@ -943,7 +937,13 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     private fun setupPeerConnection() {
         val factory = peerConnectionFactory ?: return
 
-        val rtcConfig = PeerConnection.RTCConfiguration(ICE_SERVERS).apply {
+        val iceServers = ApiClient.iceServers.current().map { server ->
+            PeerConnection.IceServer.builder(server.url)
+                .setUsername(server.username)
+                .setPassword(server.password)
+                .createIceServer()
+        }
+        val rtcConfig = PeerConnection.RTCConfiguration(iceServers).apply {
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
             iceCandidatePoolSize = 2

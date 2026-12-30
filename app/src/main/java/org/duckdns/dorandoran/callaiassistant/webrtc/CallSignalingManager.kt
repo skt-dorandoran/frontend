@@ -13,13 +13,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
+import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicBoolean
@@ -37,7 +37,7 @@ class CallSignalingManager(private val context: Context) {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val client = OkHttpClient.Builder().build()
+    private val client by lazy { ApiClient.signaling }
     private val webSocketRef = AtomicReference<WebSocket?>(null)
     private val isStarting = AtomicBoolean(false)
     private val keepListening = AtomicBoolean(false)
@@ -118,6 +118,7 @@ class CallSignalingManager(private val context: Context) {
                 }.toString()
                 Log.d(TAG, "WS -> subscribe: $subscribeMsg")
                 webSocket.send(subscribeMsg)
+                refreshIceServers()
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -175,6 +176,10 @@ class CallSignalingManager(private val context: Context) {
         }
     }
 
+    private fun refreshIceServers() {
+        scope.launch(Dispatchers.IO) { ApiClient.iceServers.refreshIfNeeded() }
+    }
+
     private fun handleMessage(text: String) {
         try {
             val msg = JSONObject(text)
@@ -209,6 +214,8 @@ class CallSignalingManager(private val context: Context) {
                         return
                     }
                     Log.d(TAG, "Incoming call: callId=$callId, onIncomingCallReceived=${onIncomingCallReceived != null}")
+                    // 벨이 울리는 동안 TURN 계정을 받아 두면 받자마자 쓸 수 있다.
+                    refreshIceServers()
                     onIncomingCallReceived?.invoke(info)
                 }
                 "hangup" -> {
