@@ -784,12 +784,12 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     private fun onRecoveryAttempt(attempt: Int) {
         log("Reconnect attempt $attempt")
         // 앞선 시도에 아무 답이 없으면 시그널링 연결도 죽은 것으로 보고 새로 맺는다.
-        // 느린 네트워크에서도 연결을 마칠 수 있게 한 번 걸러 확인한다.
-        if (attempt % 2 == 0 && !signalingHeard) {
+        // 잠깐의 끊김이면 연결이 스스로 살아나므로 두 번 시도할 때까지는 기다린다.
+        if (attempt % 3 == 0 && !signalingHeard) {
             reconnectSignaling()
             return
         }
-        signalingHeard = false
+        if (attempt % 3 == 1) signalingHeard = false
         restartIce()
     }
 

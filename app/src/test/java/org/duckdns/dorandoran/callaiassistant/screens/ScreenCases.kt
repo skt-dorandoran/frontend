@@ -285,7 +285,7 @@ val screenCases = listOf(
     // 빠른 문구를 펼쳐 추천 답변이 가려진 동안 새 추천이 오면 글자로 알린다.
     ScreenCase(
         "typing-keyboard-new", hidesNavigationBar = true, keyboardHeightDp = 260,
-        prepare = saveReplies, content = { Typing { typingViewModel = this } },
+        prepare = saveReplies, content = { Typing({ typingViewModel = this }) },
         act = {
             openFolded("빠른 문구 3개")
             longSuggestions(typingViewModel)
