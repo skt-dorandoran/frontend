@@ -1,5 +1,6 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
@@ -832,9 +833,13 @@ private fun TypingModeDialPadButton(
     size: Dp,
     onClick: () -> Unit
 ) {
-    // 숫자와 두 줄 글자의 줄 높이를 합하면 60sp다. 키보다 커지면 같은 비율로 줄인다.
-    val textRatio = with(LocalDensity.current) { (size / 60.sp.toDp()).coerceAtMost(1f) }
-    fun TextStyle.fit() = if (textRatio == 1f) this else copy(fontSize = fontSize * textRatio, lineHeight = lineHeight * textRatio)
+    // 숫자(28sp)와 두 줄 글자(16sp씩)의 줄 높이를 합한 것이 키보다 커지면 키에 맞는 크기로 줄인다.
+    val density = LocalDensity.current
+    val isTooTall = with(density) { 28.sp.toDp() + 16.sp.toDp() * 2 > size }
+    fun TextStyle.fit() = if (!isTooTall) this else with(density) {
+        val ratio = size / 62.dp
+        copy(fontSize = (fontSize.value * ratio).dp.toSp(), lineHeight = (lineHeight.value / fontSize.value).em)
+    }
     Box(
         modifier = Modifier
             .size(size)

@@ -1,7 +1,8 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.largeFontScale
+import org.duckdns.dorandoran.callaiassistant.ui.theme.windowHeight
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.platform.LocalConfiguration
 import org.duckdns.dorandoran.callaiassistant.ui.components.upwardPx
 import org.duckdns.dorandoran.callaiassistant.ui.components.pullUp
 import org.duckdns.dorandoran.callaiassistant.ui.components.fractionHeight
@@ -657,7 +658,7 @@ fun WebRtcInCallScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // 분할 화면처럼 아주 낮으면 아래 버튼이 먼저 보이도록 머리말을 줄여 스크롤한다.
-            val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+            val screenHeight = windowHeight()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -704,10 +705,15 @@ fun WebRtcInCallScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     // 전화번호는 줄이 나뉘지 않게 하고, 좁으면 글자를 줄인다.
                     val isNumber = displayNumber.none { it.isLetter() }
+                    val isLargeFont = LocalDensity.current.largeFontScale > 1f
                     Text(
                         text = displayNumber,
-                        maxLines = if (isNumber) 1 else Int.MAX_VALUE,
-                        autoSize = if (isNumber) {
+                        maxLines = when {
+                            isNumber -> 1
+                            isLargeFont -> 2
+                            else -> Int.MAX_VALUE
+                        },
+                        autoSize = if (isNumber || isLargeFont) {
                             TextAutoSize.StepBased(minFontSize = 15.sp, maxFontSize = 30.sp * textScale)
                         } else {
                             null
@@ -764,11 +770,14 @@ fun WebRtcInCallScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     aiNotice?.let { AiNoticeBanner(notice = it, textScale = textScale) }
+                                    // 한 줄일 때의 줄 높이로는 여러 줄 자막의 글자가 서로 붙는다.
+                                    var isCaptionWrapped by remember { mutableStateOf(false) }
                                     Text(
                                         text = lastRemoteTypedMessageText,
+                                        onTextLayout = { isCaptionWrapped = it.lineCount > 1 },
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontSize = (MaterialTheme.typography.bodyMedium.fontSize.value * textScale * 1.4f).sp,
-                                            lineHeight = captionLineHeight(textScale)
+                                            lineHeight = captionLineHeight(textScale) * (if (isCaptionWrapped) 1.3f else 1f)
                                         ),
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onBackground,
@@ -835,9 +844,14 @@ fun WebRtcInCallScreen(
                         } else {
                             // 자막은 화면이 낮아도 두 줄은 보이게 한다.
                             Modifier.fractionHeight(
-                                fraction = 0.825f,
+                                // 화면을 줄여 글자가 상대적으로 커지면 판 안의 빈 간격을 줄여 자막 자리를 늘린다.
+                                fraction = when {
+                                    density.fontScale == 1f || density.largeFontScale > 1f -> 0.825f
+                                    windowHeight() < 860.dp -> 0.8f
+                                    else -> 0.78f
+                                },
                                 minHeight = panelInset + controlsHeight + 27.dp +
-                                    with(density) { if (fontScale > 1f) maxOf(48.3.dp, 44.sp.toDp()) else 48.3.dp },
+                                    with(density) { if (largeFontScale > 1f) maxOf(48.3.dp, 44.sp.toDp()) else 48.3.dp },
                                 reserve = if (showsCaption) {
                                     with(density) { (captionLineHeight(textScale) * 2).toDp() }
                                 } else {
@@ -880,7 +894,7 @@ fun WebRtcInCallScreen(
                                     .pullUp(if (isCorrectionOpen) 0.dp else 12.dp)
                             ) {
                                 val correctionBoxHeight = (maxHeight - 60.dp - with(density) { maxOf(48.dp, 20.sp.toDp() + 16.dp) })
-                                    .coerceIn(120.dp * density.fontScale.coerceIn(1f, 1.6f), 260.dp)
+                                    .coerceIn(120.dp * density.largeFontScale.coerceIn(1f, 1.6f), 260.dp)
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1225,7 +1239,7 @@ fun WebRtcInCallScreen(
                                                         Text(
                                                             text = suggestion,
                                                             style = MaterialTheme.typography.bodyMedium,
-                                                            maxLines = 2,
+                                                            maxLines = if (density.largeFontScale > 1f) Int.MAX_VALUE else 2,
                                                             overflow = TextOverflow.Ellipsis,
                                                             textAlign = TextAlign.Center
                                                         )
@@ -1453,7 +1467,7 @@ fun WebRtcInCallScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .verticalScroll(rememberScrollState()),
-                                fit = keypadFit(maxHeight, density.fontScale),
+                                fit = keypadFit(maxHeight, density.largeFontScale),
                                 onKeyPress = { key ->
                                     playDtmfTone(toneGenerator, key)
                                     webRtcManager.sendDtmf(key)
@@ -1589,11 +1603,11 @@ private enum class AiCorrectionOverlayState {
 /** 기본 글자 크기에서는 지금 모습 그대로 두고, 글자를 키웠을 때만 칸에 맞춘다. */
 @Composable
 private fun largeFontAutoSize(min: TextUnit, max: TextUnit): TextAutoSize? =
-    if (LocalDensity.current.fontScale > 1f) TextAutoSize.StepBased(minFontSize = min, maxFontSize = max) else null
+    if (LocalDensity.current.largeFontScale > 1f) TextAutoSize.StepBased(minFontSize = min, maxFontSize = max) else null
 
 @Composable
 private fun ModeLabel(text: String) {
-    if (LocalDensity.current.fontScale > 1f) {
+    if (LocalDensity.current.largeFontScale > 1f) {
         Text(
             text = text.replace(' ', '\n'),
             maxLines = 2,
