@@ -9,13 +9,21 @@ import org.junit.Test
 
 class ReferenceScaleTest {
     @Test
-    fun `기준 화면과 태블릿은 그대로 둔다`() {
+    fun `기준 화면과 작은 태블릿은 그대로 둔다`() {
         assertEquals(1f, referenceScale(412.dp, 915.dp))
         assertEquals(1f, referenceScale(411.4.dp, 914.3.dp))
         assertEquals(1f, referenceScale(600.dp, 960.dp))
-        assertEquals(1f, referenceScale(1280.dp, 800.dp))
+        assertEquals(1f, referenceScale(673.dp, 841.dp))
+        assertEquals(1f, referenceScale(960.dp, 600.dp))
         val base = Density(2.625f, 1.3f)
         assertSame(base, referenceDensity(base, 1f))
+    }
+
+    @Test
+    fun `큰 태블릿은 방향과 관계없이 같은 배율로 키운다`() {
+        assertEquals(1.3f, referenceScale(1280.dp, 800.dp), 0.001f)
+        assertEquals(1.3f, referenceScale(800.dp, 1280.dp), 0.001f)
+        assertEquals(1.15f, referenceScale(800.dp, 1280.dp, fontScale = 2f), 0.001f)
     }
 
     @Test

@@ -15,7 +15,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
-/** 이 폭부터는 태블릿으로 보고 배율을 적용하지 않는다. */
+/** 이 폭부터는 태블릿으로 본다. */
 val TabletMinWidth = 600.dp
 
 /** 모든 휴대폰 화면의 기준은 412x915dp다. */
@@ -30,9 +30,21 @@ private const val MIN_SCALE = 0.7f
 /** 글자는 기준 화면의 90%보다 작게 줄이지 않는다. 자막(19.6sp)은 17.6sp, 본문(14sp)은 12.6sp가 하한이다. */
 private const val MIN_TEXT_SCALE = 0.9f
 
+/** 태블릿 배치를 맞춘 크기. 이보다 짧은 변과 긴 변이 모두 크면 그만큼 키워 빈 자리를 줄인다. */
+private val TabletShortSide = 615.dp
+private val TabletLongSide = 960.dp
+private const val MAX_TABLET_SCALE = 1.3f
+
+/** 큰 태블릿의 배율. 시스템 글자를 이미 키웠으면 내용이 보일 자리를 남기려고 절반만 키운다. */
+internal fun tabletScale(width: Dp, height: Dp, fontScale: Float = 1f): Float {
+    val scale = min(min(width, height) / TabletShortSide, max(width, height) / TabletLongSide).coerceIn(1f, MAX_TABLET_SCALE)
+    return 1f + (scale - 1f) * (1f - 0.5f * (fontScale - 1f).coerceIn(0f, 1f))
+}
+
 /** 기준 화면에 대한 배율. 기준과 거의 같은 폭에서는 1로 두어 지금 모습을 그대로 유지한다. */
-internal fun referenceScale(width: Dp, height: Dp): Float {
-    if (width <= 0.dp || height <= 0.dp || width >= TabletMinWidth) return 1f
+internal fun referenceScale(width: Dp, height: Dp, fontScale: Float = 1f): Float {
+    if (width <= 0.dp || height <= 0.dp) return 1f
+    if (width >= TabletMinWidth) return tabletScale(width, height, fontScale)
     val scale = max(min(width / ReferenceWidth, height / ReferenceMinHeight), MIN_SCALE)
     return if (abs(scale - 1f) < 0.01f) 1f else scale
 }
@@ -55,7 +67,7 @@ internal fun referenceDensity(base: Density, scale: Float): Density {
 fun ReferenceScale(content: @Composable () -> Unit) {
     val base = LocalDensity.current
     val window = LocalWindowInfo.current.containerSize
-    val scale = with(base) { referenceScale(window.width.toDp(), window.height.toDp()) }
+    val scale = with(base) { referenceScale(window.width.toDp(), window.height.toDp(), base.fontScale) }
     val density = remember(base, scale) { referenceDensity(base, scale) }
     val tablet = with(base) { tabletLayout(window.width.toDp(), window.height.toDp()) }
     val viewConfiguration = LocalViewConfiguration.current
@@ -83,13 +95,6 @@ fun ReferenceScale(content: @Composable () -> Unit) {
 fun windowHeight(): Dp {
     val height = LocalWindowInfo.current.containerSize.height
     return with(LocalDensity.current) { height.toDp() }
-}
-
-/** 창의 짧은 변 */
-@Composable
-fun windowShortSide(): Dp {
-    val size = LocalWindowInfo.current.containerSize
-    return with(LocalDensity.current) { min(size.width, size.height).toDp() }
 }
 
 /** 큰 글자용 배치로 바꿀지 정하는 배율. 화면을 줄이면서 생기는 보정(최대 1.17)은 큰 글자로 보지 않는다. */

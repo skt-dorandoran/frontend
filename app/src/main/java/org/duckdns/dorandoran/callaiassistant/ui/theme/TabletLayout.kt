@@ -41,12 +41,13 @@ val LocalInDetailPane = compositionLocalOf { false }
 fun Modifier.readableWidth(max: Dp = 600.dp): Modifier =
     wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = max).fillMaxWidth()
 
-/** 태블릿 자막은 휴대폰의 1.6배, 짧은 변이 720dp 이상이면 2배다. 시스템 글자를 이미 키웠으면 0.3배만큼 줄인다. */
-fun Density.tabletCaptionScale(layout: TabletLayout, shortSide: Dp): Float {
-    if (layout == TabletLayout.NONE) return 1f
-    val scale = if (shortSide >= 720.dp) 2f else 1.6f
-    return scale - 0.3f * (fontScale - 1f).coerceIn(0f, 1f)
-}
+/** 태블릿 자막은 휴대폰의 1.6배다. 큰 태블릿에서는 화면 배율이 더해져 약 2배가 된다. 시스템 글자를 이미 키웠으면 0.3배만큼 줄인다. */
+fun Density.tabletCaptionScale(layout: TabletLayout): Float =
+    if (layout == TabletLayout.NONE) 1f else 1.6f - 0.3f * (fontScale - 1f).coerceIn(0f, 1f)
+
+/** 텍스트 통화에서는 말풍선이 자막이다. 여러 줄을 함께 읽으므로 1.25배만 키우고, 큰 태블릿에서는 화면 배율이 더해져 약 1.6배가 된다. */
+fun Density.tabletBubbleScale(layout: TabletLayout): Float =
+    if (layout == TabletLayout.NONE) 1f else 1.25f - 0.15f * (fontScale - 1f).coerceIn(0f, 1f)
 
 /** 휴대폰은 매니페스트의 세로 고정을 그대로 쓰고, 가장 짧은 변이 600dp 이상일 때만 돌릴 수 있게 한다. */
 @Composable
