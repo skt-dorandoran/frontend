@@ -148,6 +148,7 @@ def set_up():
         sh(f"pm grant {PKG} android.permission.{name}")
     sh(f"dumpsys deviceidle whitelist +{PKG}")
     sh("settings put system screen_off_timeout 600000")
+    sh("settings put global stay_on_while_plugged_in 0")  # 에뮬레이터는 늘 충전 중이라 화면이 꺼지지 않는다.
     sh("settings put secure immersive_mode_confirmations confirmed")  # 시스템의 전체 화면 안내가 버튼을 가리지 않게 한다.
     for scale in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         sh(f"settings put global {scale} 0")
