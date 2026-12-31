@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -117,9 +118,12 @@ class LockScreenTest {
     }
 
     private fun isAnswerButtonVisible(): Boolean =
-        instrumentation.uiAutomation.rootInActiveWindow
-            ?.findAccessibilityNodeInfosByText("응답")
-            ?.any { it.isVisibleToUser } == true
+        instrumentation.uiAutomation.rootInActiveWindow?.let(::hasAnswerButton) == true
+
+    // Compose 화면은 findAccessibilityNodeInfosByText로 찾을 수 없어 직접 훑는다.
+    private fun hasAnswerButton(node: AccessibilityNodeInfo): Boolean =
+        (node.isVisibleToUser && (node.text?.toString() == "응답" || node.contentDescription?.toString() == "응답")) ||
+            (0 until node.childCount).any { i -> node.getChild(i)?.let(::hasAnswerButton) == true }
 
     private fun resumedNames(): List<String> {
         var names = emptyList<String>()
