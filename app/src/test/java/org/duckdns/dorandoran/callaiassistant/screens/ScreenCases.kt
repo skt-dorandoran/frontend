@@ -174,7 +174,7 @@ private fun InCall(
 }
 
 @Composable
-private fun Typing(isReconnecting: Boolean = false, extra: CallViewModel.() -> Unit = {}) {
+private fun Typing(extra: CallViewModel.() -> Unit = {}, isReconnecting: Boolean = false) {
     val context = androidx.compose.ui.platform.LocalContext.current
     CallTypingScreen(
         navController = rememberNavController(),
@@ -349,7 +349,7 @@ val screenCases = listOf(
         )
     }),
     ScreenCase("typing-many", hidesNavigationBar = true, prepare = saveReplies, content = {
-        Typing { manyMessages(); longSuggestions() }
+        Typing({ manyMessages(); longSuggestions() })
     }),
     ScreenCase("typing-keypad", hidesNavigationBar = true, content = { Typing() }, act = {
         // 입력칸 왼쪽의 키패드 버튼에는 이름이 없어 위치로 찾는다.
