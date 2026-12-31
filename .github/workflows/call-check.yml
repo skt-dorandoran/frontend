@@ -99,17 +99,24 @@ jobs:
             "$ANDROID_HOME/emulator/emulator" -avd try -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 "$@" > try.log 2>&1 &
             pid=$!
             timeout 150 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || true
+            if [ -n "$NAV" ]; then
+              for i in 1 2 3; do "$adb" shell cmd overlay enable com.android.internal.systemui.navbar.threebutton || true; sleep 5; done
+              sleep 30; "$adb" logcat -b crash -c || true; sleep 60
+            fi
             sleep 25
             "$adb" exec-out screencap -p > try.png || true
             echo "RESULT $image $* | $(file -b try.png | cut -c1-40) | crashes $("$adb" logcat -d -b crash 2>/dev/null | grep -c 'Fatal signal' || true)"
             "$adb" emu kill > /dev/null 2>&1 || true
             sleep 5; kill -9 $pid 2> /dev/null || true
           }
-          try "37.2;google_apis" -gpu swangle_indirect
-          try "37.2;google_apis" -gpu lavapipe
-          try "37.2;google_apis" -gpu swiftshader_indirect -feature -GLDMA2,-GLDMA
-          try "37.2;google_apis_ps16k" -gpu swiftshader_indirect
-          try "37.0;google_apis" -gpu swiftshader_indirect
+          try "37.2;google_apis" -gpu swiftshader_indirect -feature -HasSharedSlotsHostMemoryAllocator
+          try "37.2;default" -gpu swiftshader_indirect
+          export NAV=1
+          try "37.2;google_apis" -gpu swiftshader_indirect
+          export NAV=
+          (yes || true) | "$tools/sdkmanager" --channel=3 --install emulator > /dev/null 2>&1 || true
+          "$ANDROID_HOME/emulator/emulator" -version | head -1
+          try "37.2;google_apis" -gpu swiftshader_indirect
 
       - name: 에뮬레이터 시작
         env:
