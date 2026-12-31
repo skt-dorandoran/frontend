@@ -106,7 +106,7 @@ fun AccessCodeScreen(
         Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = "서비스 운영자에게 받은 코드를 입력하면 자막, 추천 답변, AI 보정, 음성 클론을 쓸 수 있어요. " +
-                "등록하지 않아도 전화는 걸고 받을 수 있어요.",
+                "등록해야 전화를 걸고 받을 수 있어요.",
             fontFamily = PretendardFamily,
             fontSize = 15.sp,
             lineHeight = 22.sp,
