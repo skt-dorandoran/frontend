@@ -66,6 +66,8 @@ flowchart LR
     A -->|WAV| W["WhisperX 서버<br/>(선택)"]
 ```
 
+AI 보정에서 말한 음성은 앱에 받아쓰기 모델을 넣은 경우 기기 안에서 글로 바꾸고, 글만 backend로 보내 문장을 다듬습니다. 모델이 없거나 실행하지 못하면 WhisperX 서버, 그것도 없으면 실시간 자막의 글을 씁니다. 이때 말한 음성은 메모리에서만 다루고 파일로 저장하지 않습니다.
+
 내장 TTS는 sherpa-onnx로 기기 안에서 동작하고, 만든 음성은 앱이 WebRTC의 녹음 버퍼에서 마이크 소리와 섞어 상대방에게 보냅니다.
 
 | 경로 | 내용 |
@@ -75,7 +77,7 @@ flowchart LR
 | `app/src/main/java/.../ai`, `voiceclone` | 추천 답변, 말 보정, 음성 클론 API |
 | `app/src/main/java/.../ui` | Compose 화면과 ViewModel |
 | `app/src/main/cpp` | 네이티브 오디오 믹서 (JNI). 지금은 `webrtc/TtsMicMixer.kt`가 믹싱하므로 앱에서 불러오지 않음 |
-| `app/src/main/assets` | 음성 인식, 음성 합성 모델 |
+| `app/src/main/assets` | 음성 인식, 음성 합성 모델 (AI 보정용 Whisper 모델은 없음) |
 | `app/libs` | sherpa-onnx AAR, 이전에 쓰던 커스텀 WebRTC AAR |
 | `webrtc-build` | 커스텀 WebRTC 빌드에 쓴 도구와 결과물 |
 
@@ -116,7 +118,7 @@ cp .env.example .env
 | `API_BASE_URL` | O | backend HTTP 주소. `https://`로 시작 | backend를 배포한 주소 |
 | `WS_BASE_URL` | O | 실시간 STT WebSocket 주소. `wss://`로 시작 | backend와 같은 도메인 |
 | `SIGNALING_URL` | O | 통화 시그널링 WebSocket 주소. `wss://`로 시작 | backend의 `signaling` 서버를 배포한 주소. 접속 코드로 받은 토큰으로 연결 |
-| `WHISPER_X_BASE_URL` | | WhisperX 서버 주소. 비우면 실시간 STT 결과만 사용. `http://`는 debug 빌드에서만 가능 | ai 저장소의 서버를 실행한 주소. HTTP만 제공하므로 release에는 HTTPS 프록시(nginx, Caddy 등)를 거친 주소 사용 |
+| `WHISPER_X_BASE_URL` | | WhisperX 서버 주소. 비우면 사용 안 함. 넣으면 기기 안에서 받아쓰지 못할 때 AI 보정 음성을 이 서버로 보냄. `http://`는 debug 빌드에서만 가능 | ai 저장소의 서버를 실행한 주소. HTTP만 제공하므로 release에는 HTTPS 프록시(nginx, Caddy 등)를 거친 주소 사용 |
 | `STUN_URL` | | 예비 STUN 서버. 예) `stun:호스트:3478` | 비워 두면 됨. 앱이 통화할 때 backend에서 받음 |
 | `TURN_URLS` | | 예비 TURN 서버. 여러 개면 쉼표로 구분 | 비워 두면 됨. 앱이 통화할 때 backend에서 받음 |
 | `TURN_USERNAME`, `TURN_PASSWORD` | | 예비 TURN 계정 | 비워 두면 됨. APK에서 추출될 수 있음 |
@@ -137,6 +139,25 @@ Android Studio로 열거나 명령줄에서 빌드합니다. 명령줄은 `ANDRO
 ./gradlew testDebugUnitTest    # 단위 테스트
 ./gradlew lintDebug            # 정적 분석
 ```
+
+### 기기 안 받아쓰기 모델 넣기 (선택)
+
+구음장애 음성으로 학습한 Whisper 모델은 학습 데이터의 이용 조건을 확인하기 전이라 공개하지 않습니다. 모델 없이도 빌드와 통화가 되고, AI 보정은 실시간 자막의 글로 동작합니다.
+
+모델 파일이 있으면 저장소 밖에 아래처럼 두고 빌드할 때 경로를 지정합니다.
+
+```
+모델폴더/on-device-stt/encoder.onnx
+모델폴더/on-device-stt/decoder.onnx
+모델폴더/on-device-stt/tokens.txt
+```
+
+```sh
+./gradlew assembleDebug -PonDeviceSttDir=/절대/경로/모델폴더 -Pabi=arm64-v8a
+```
+
+- **모델을 넣은 APK는 공개된 곳에 올리지 마세요.** GitHub Actions에서는 이 옵션을 쓰면 빌드가 실패합니다.
+- 받아쓰는 데 걸린 시간은 `adb logcat -s OnDeviceWhisper`로 확인. 음성과 받아쓴 글은 로그에 남기지 않음
 
 ### Docker로 빌드
 

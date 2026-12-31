@@ -46,6 +46,20 @@ if (missingConfigKeys.isNotEmpty()) {
     logger.warn("설정 값이 비어 있어 앱에서 서버에 연결할 수 없습니다: ${missingConfigKeys.joinToString()} (.env.example 참고)")
 }
 
+// 휴대폰 안에서 받아쓰는 모델. 공개할 수 없는 파일이므로 저장소 밖에 두고 직접 빌드할 때만 넣는다(README 참고).
+// 폴더 안에 on-device-stt/encoder.onnx, decoder.onnx, tokens.txt가 있어야 한다.
+val onDeviceSttDir = providers.gradleProperty("onDeviceSttDir").orNull?.takeIf { it.isNotBlank() }?.let(::file)
+if (onDeviceSttDir != null) {
+    if (providers.environmentVariable("GITHUB_ACTIONS").isPresent) {
+        throw GradleException("공개되는 빌드에는 휴대폰 안 받아쓰기 모델을 넣을 수 없습니다.")
+    }
+    val expected = setOf("encoder.onnx", "decoder.onnx", "tokens.txt").map { "on-device-stt/$it" }.toSet()
+    val found = fileTree(onDeviceSttDir).files.map { it.relativeTo(onDeviceSttDir).invariantSeparatorsPath }.toSet()
+    if (found != expected) {
+        throw GradleException("onDeviceSttDir에는 다음 파일만 있어야 합니다: ${expected.joinToString()}")
+    }
+}
+
 // 배포용 서명 정보. 없으면 release APK는 서명되지 않은 채로 만들어진다(debug 키로 대신하지 않는다).
 val releaseKeystoreFile = configValue("RELEASE_KEYSTORE_FILE")
 
@@ -72,10 +86,13 @@ android {
             buildConfigField("String", key, "\"$literal\"")
         }
 
+        buildConfigField("boolean", "ON_DEVICE_STT", "${onDeviceSttDir != null}")
+
         // NDK 설정
         ndk {
             // 32비트 x86 기기는 지원하지 않는다.
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            // 기기 하나에 설치할 APK는 -Pabi=arm64-v8a로 줄일 수 있다.
+            abiFilters += providers.gradleProperty("abi").orNull?.split(",") ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
     }
     
@@ -85,6 +102,12 @@ android {
             path = file("src/main/cpp/CMakeLists.txt")
             version = "3.22.1"
         }
+    }
+
+    if (onDeviceSttDir != null) {
+        sourceSets.getByName("main").assets.directories.add(onDeviceSttDir.path)
+        // 압축하면 올릴 때마다 전체를 풀어야 한다.
+        androidResources.noCompress += listOf("on-device-stt/encoder.onnx", "on-device-stt/decoder.onnx")
     }
 
     signingConfigs {
