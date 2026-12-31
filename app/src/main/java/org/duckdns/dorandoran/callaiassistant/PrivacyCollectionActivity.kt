@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -75,6 +76,7 @@ private fun TermsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
             ) {
                 Text(
                     text = "1. 수집 항목\n- 필수: 이름(또는 닉네임), 휴대전화 번호, 연락처 목록, 통화 기록(발신/수신 시간 및 통화 시간), 서비스 설정 값\n- 자동 생성 정보: 기기 모델, OS 버전, 앱 버전, 오류 로그\n\n2. 수집 목적\n- 본인 확인 및 서비스 제공\n- 통화 보조 기능 제공 및 품질 개선\n- 고객 문의 대응 및 공지 전달\n\n3. 보유 및 이용 기간\n- 회원 탈퇴 또는 동의 철회 시까지\n- 관련 법령에 따라 보관이 필요한 정보는 해당 기간 동안 보관\n\n4. 동의 거부 권리\n- 이용자는 개인정보 수집·이용 동의를 거부할 수 있으나, 필수 항목 동의 거부 시 서비스 이용이 제한될 수 있습니다.\n\n5. 개인정보 처리 위탁\n- 서비스 운영을 위해 일부 업무를 위탁할 수 있으며, 위탁 시 관련 법령에 따라 보호 조치를 적용합니다.",

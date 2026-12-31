@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.auth.AiNotice
 
 /** 통화 중 자막이나 AI 기능을 쓸 수 없는 이유를 보여 준다. */
@@ -25,11 +26,11 @@ fun AiNoticeBanner(notice: AiNotice, textScale: Float, modifier: Modifier = Modi
         fontSize = 14.sp * textScale,
         lineHeight = 20.sp * textScale,
         fontWeight = FontWeight.Medium,
-        color = Color(0xFF5C3B00),
+        color = LocalAppColors.current.textNotice,
         textAlign = TextAlign.Center,
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFFFFF3D6), RoundedCornerShape(12.dp))
+            .background(LocalAppColors.current.notice, RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp)
             .semantics { liveRegion = LiveRegionMode.Polite }
     )

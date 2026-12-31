@@ -35,9 +35,14 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Callaiassistant">
         <!-- 통화 중 글자 크기, 다크 모드 등이 바뀌어도 화면이 다시 만들어져 통화가 끊기지 않게 한다. -->
+        <!-- 안드로이드 16부터 600dp 이상 화면은 세로 고정을 무시한다. 세로 디자인을 유지한다. targetSdk 36까지만 통한다. -->
+        <property
+            android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
+            android:value="true" />
+
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation|colorMode|fontWeightAdjustment"
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTop"
@@ -81,14 +86,15 @@
 
         <activity
             android:name=".InCallActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation|colorMode|fontWeightAdjustment"
             android:exported="false"
             android:label="@string/app_name"
             android:theme="@style/Theme.Callaiassistant"
             android:launchMode="singleInstance"
             android:screenOrientation="portrait"
             android:showWhenLocked="true"
-            android:turnScreenOn="true" />
+            android:turnScreenOn="true"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".SettingsActivity"
@@ -97,8 +103,10 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.Callaiassistant" />
 
+        <!-- 입력 중인 글, 녹음, 진행 중인 요청이 있는 화면도 다크 모드 전환이나 접고 펴기로 다시 만들지 않는다. -->
         <activity
             android:name=".VoiceCloneSettingsActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation|colorMode|fontWeightAdjustment"
             android:exported="false"
             android:label="음성 클론"
             android:screenOrientation="portrait"
@@ -113,27 +121,34 @@
 
         <activity
             android:name=".CallIntroPromptActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation|colorMode|fontWeightAdjustment"
             android:exported="false"
             android:label="통화 시작 안내 멘트"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.Callaiassistant" />
+            android:theme="@style/Theme.Callaiassistant"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".AccessCodeActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation|colorMode|fontWeightAdjustment"
             android:exported="false"
             android:label="접속 코드"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.Callaiassistant" />
+            android:theme="@style/Theme.Callaiassistant"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".MyPhoneNumberActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation|colorMode|fontWeightAdjustment"
             android:exported="false"
             android:label="내 번호 설정"
             android:screenOrientation="portrait"
-            android:theme="@style/Theme.Callaiassistant" />
+            android:theme="@style/Theme.Callaiassistant"
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".OneClickReplyActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation|colorMode|fontWeightAdjustment"
             android:exported="false"
             android:label="원클릭 답변"
             android:screenOrientation="portrait"
@@ -177,6 +192,7 @@
 
         <activity
             android:name=".VoiceTrainingActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation|colorMode|fontWeightAdjustment"
             android:exported="false"
             android:label="내 목소리 학습"
             android:screenOrientation="portrait"

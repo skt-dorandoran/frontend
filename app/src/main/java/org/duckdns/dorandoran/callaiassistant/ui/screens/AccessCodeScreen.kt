@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.auth.AuthResult
 import org.duckdns.dorandoran.callaiassistant.ui.theme.PretendardFamily
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
@@ -68,7 +69,7 @@ fun AccessCodeScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val blue = Color(0xFF4C6FFF)
+    val colors = LocalAppColors.current
 
     fun submit() {
         if (code.isBlank() || isSubmitting) return
@@ -88,7 +89,7 @@ fun AccessCodeScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(colors.background)
             .systemBarsPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
@@ -100,7 +101,7 @@ fun AccessCodeScreen(
             fontSize = 24.sp,
             lineHeight = 32.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.Black,
+            color = colors.textStrong,
             modifier = Modifier.semantics { heading() }
         )
         Spacer(modifier = Modifier.height(12.dp))
@@ -110,7 +111,7 @@ fun AccessCodeScreen(
             fontFamily = PretendardFamily,
             fontSize = 15.sp,
             lineHeight = 22.sp,
-            color = Color(0xFF5D5D5D)
+            color = colors.textGuide
         )
         Spacer(modifier = Modifier.height(24.dp))
         OutlinedTextField(
@@ -132,11 +133,11 @@ fun AccessCodeScreen(
             keyboardActions = KeyboardActions(onDone = { submit() }),
             shape = RoundedCornerShape(12.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.Black,
-                unfocusedTextColor = Color.Black,
-                errorTextColor = Color.Black,
-                focusedBorderColor = blue,
-                focusedLabelColor = blue
+                focusedTextColor = colors.textStrong,
+                unfocusedTextColor = colors.textStrong,
+                errorTextColor = colors.textStrong,
+                focusedBorderColor = colors.textLink,
+                focusedLabelColor = colors.textLink
             ),
             modifier = Modifier.fillMaxWidth()
         )
@@ -147,7 +148,7 @@ fun AccessCodeScreen(
                 fontFamily = PretendardFamily,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
-                color = Color(0xFFD32F2F),
+                color = colors.textError,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }
             )
         }
@@ -156,7 +157,7 @@ fun AccessCodeScreen(
             onClick = { submit() },
             enabled = code.isNotBlank() && !isSubmitting,
             shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = blue, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.accentOnboarding, contentColor = Color.White),
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 56.dp)
@@ -175,7 +176,7 @@ fun AccessCodeScreen(
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
         ) {
-            Text(text = skipLabel, fontFamily = PretendardFamily, fontSize = 15.sp, color = Color(0xFF5D5D5D))
+            Text(text = skipLabel, fontFamily = PretendardFamily, fontSize = 15.sp, color = colors.textGuide)
         }
     }
 }
