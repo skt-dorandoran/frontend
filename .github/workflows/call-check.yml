@@ -102,8 +102,9 @@ jobs:
           echo no | "$tools/avdmanager" create avd -n call -k "$IMAGE" -d pixel_6
           echo "disk.dataPartition.size=8G" >> "$ANDROID_AVD_HOME/call.avd/config.ini"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          # GLDirectMem을 켜 두면 API 37 이미지의 surfaceflinger가 화면을 읽을 때 종료된다.
           nohup "$ANDROID_HOME/emulator/emulator" -avd call -no-window -no-audio -no-boot-anim -no-snapshot \
-            -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
+            -gpu swiftshader_indirect -feature -GLDirectMem -memory 4096 -cores 4 > emulator.log 2>&1 &
           timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
             'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
 
