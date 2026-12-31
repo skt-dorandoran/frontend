@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -26,6 +27,7 @@ class LockScreenTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext.applicationContext as CallApp
     private val signaling get() = app.callSignalingManager
+    private val power get() = app.getSystemService(PowerManager::class.java)
     private val call = IncomingCallInfo("test-call-${SystemClock.elapsedRealtime()}", "test-room", "0200000000")
 
     @Before
@@ -74,7 +76,7 @@ class LockScreenTest {
         onMain { signaling.setIncomingFromIntent(call) }
         SystemClock.sleep(1_000)
         lockAndWake()
-        assertTrue("수신 중인 화면이 잠금 화면에 가려짐", waitFor { isResumed(MainActivity::class.java) })
+        assertTrue("수신 중인 화면이 잠금 화면에 가려짐", waitFor { isAnswerButtonVisible() })
 
         onMain { signaling.dismissIncoming(call.callId) }
 
@@ -84,29 +86,55 @@ class LockScreenTest {
     }
 
     @Test
-    fun incomingNotificationOpensCallScreenOverLockScreen() {
+    fun incomingCallWakesLockedPhoneWithMainInFront() = receiveWhileLocked()
+
+    @Test
+    fun incomingCallWakesLockedPhoneWithAppInBackground() {
+        shell("input keyevent KEYCODE_HOME")
+        assertTrue(waitFor { !isResumed(MainActivity::class.java) })
+        receiveWhileLocked()
+    }
+
+    private fun receiveWhileLocked() {
         assertTrue("수신 대기 서비스가 시작되지 않음", waitFor { signaling.onIncomingCallReceived != null })
-        lockAndWake()
-        onMain { signaling.setIncomingFromIntent(call) }
+        lock()
+        onMain {
+            signaling.setIncomingFromIntent(call)
+            signaling.onIncomingCallReceived?.invoke(call)
+        }
 
-        onMain { signaling.onIncomingCallReceived?.invoke(call) }
-
-        assertTrue("잠금 화면 위에 수신 화면이 뜨지 않음", waitFor { isResumed(InCallActivity::class.java) })
+        assertTrue("화면이 켜지지 않음", waitFor { power.isInteractive })
+        assertTrue("잠금 화면 위에 응답 버튼이 보이지 않음", waitFor { isAnswerButtonVisible() })
         assertTrue(isLocked())
+        Log.i("LockScreenTest", "incoming screen=${resumedNames()}")
 
         onMain { signaling.dismissIncoming(call.callId) }
 
-        assertTrue("수신이 끝나도 화면이 닫히지 않음", waitFor { !isResumed(InCallActivity::class.java) })
+        assertTrue("수신이 끝난 뒤에도 앱 화면이 보임", waitFor { resumedNames().isEmpty() })
         SystemClock.sleep(2_000)
-        assertFalse("통화가 끝난 뒤 메인 화면이 보임", isResumed(MainActivity::class.java))
+        assertTrue("수신이 끝난 뒤 앱 화면이 다시 보임", resumedNames().isEmpty())
         assertTrue(isLocked())
     }
 
-    private fun lockAndWake() {
+    private fun isAnswerButtonVisible(): Boolean =
+        instrumentation.uiAutomation.rootInActiveWindow
+            ?.findAccessibilityNodeInfosByText("응답")
+            ?.any { it.isVisibleToUser } == true
+
+    private fun resumedNames(): List<String> {
+        var names = emptyList<String>()
+        onMain { names = resumedActivities().map { it.javaClass.simpleName } }
+        return names
+    }
+
+    private fun lock() {
         shell("input keyevent KEYCODE_SLEEP")
-        val power = app.getSystemService(PowerManager::class.java)
         assertTrue(waitFor { !power.isInteractive && isLocked() })
         SystemClock.sleep(1_000)
+    }
+
+    private fun lockAndWake() {
+        lock()
         shell("input keyevent KEYCODE_WAKEUP")
         assertTrue(waitFor { power.isInteractive })
         assertTrue("잠기지 않음", isLocked())
