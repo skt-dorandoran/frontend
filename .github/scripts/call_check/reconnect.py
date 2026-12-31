@@ -79,8 +79,19 @@ async def connect(peer, app_role):
         peer.accept_calls = True
         await run(sh, f"am start -W -n {PKG}/.MainActivity -a android.intent.action.VIEW -d tel:01000000000")
         await asyncio.sleep(3)
-        if not await tap("통화"):
-            return False
+        peer.connected.clear()
+        # 번호가 비어 있으면 첫 번째 누름은 마지막에 건 번호를 채우기만 한다.
+        for _ in range(2):
+            before = peer.call_id
+            if not await tap("통화"):
+                return False
+            for _ in range(10):
+                if peer.call_id != before:
+                    break
+                await asyncio.sleep(0.5)
+            else:
+                continue
+            break
     try:
         await asyncio.wait_for(peer.connected.wait(), 60)
     except asyncio.TimeoutError:

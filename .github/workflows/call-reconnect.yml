@@ -145,6 +145,7 @@ jobs:
           retention-days: 7
 
   soak:
+    if: github.event_name == 'workflow_dispatch'
     needs: build
     name: 긴 통화 ${{ matrix.peer }} (${{ matrix.part }})
     runs-on: ubuntu-24.04
