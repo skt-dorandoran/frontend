@@ -80,7 +80,7 @@ class DtmfLoopbackTest {
 
     @Test
     fun pressedDigitsAreHeardByTheOtherSide() {
-        send("159#")
+        send("1159#")
     }
 
     @Test
@@ -92,8 +92,12 @@ class DtmfLoopbackTest {
     private fun send(digits: String) {
         val dtmf = sender.dtmf()!!
         assertTrue("DTMF를 보낼 수 없음", dtmf.canInsertDtmf())
-        assertTrue(dtmf.insertDtmf(digits, 140, 70))
-        SystemClock.sleep(digits.length * 210L + 1_500)
+        // 앱처럼 한 번호가 끝난 뒤 다음 번호를 보낸다.
+        digits.forEach {
+            assertTrue(dtmf.insertDtmf(it.toString(), 140, 70))
+            SystemClock.sleep(210)
+        }
+        SystemClock.sleep(1_500)
         Log.i("DtmfLoopbackTest", "sent=$digits heard=${received.digits} frames=${received.frames}")
         assertTrue("받은 음성이 없음", received.frames > 0)
         assertEquals(digits, received.digits)
