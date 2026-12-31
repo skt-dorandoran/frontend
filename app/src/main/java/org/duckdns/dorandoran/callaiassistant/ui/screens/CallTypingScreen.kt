@@ -196,8 +196,9 @@ fun CallTypingScreen(
                 hidesSuggestions -> "추천 답변 ${sharedSuggestions.count { it.isNotBlank() }}개"
                 else -> "빠른 문구 ${quickReplyCount}개"
             },
-            isOpened = viewModel.isQuickRepliesOpened,
-            onOpenedChange = { viewModel.isQuickRepliesOpened = it },
+            // 한 줄에서 번갈아 보일 때는 늘 가려진 쪽의 이름을 보이므로 접힌 상태다.
+            isOpened = viewModel.isQuickRepliesOpened && space != TypingSpace.TINY,
+            onOpenedChange = { viewModel.isQuickRepliesOpened = !viewModel.isQuickRepliesOpened },
             isHighlighted = hasNewSuggestions,
             enabled = !isInlineKeypadVisible,
             textStyle = smallTextStyle,
