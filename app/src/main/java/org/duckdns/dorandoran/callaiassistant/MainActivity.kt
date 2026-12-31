@@ -19,7 +19,6 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.telephony.SubscriptionManager
-import android.telephony.TelephonyManager
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
@@ -1033,52 +1032,30 @@ private fun canReadDevicePhoneNumber(context: Context): Boolean {
     return hasPhoneState || hasPhoneNumbers || hasReadSms
 }
 
-private fun getDevicePhoneNumber(context: Context): String {
-    if (!canReadDevicePhoneNumber(context)) {
-        return ""
-    }
+/** 유심이나 통신사가 알려 주는 이 기기의 전화번호. 숫자만 돌려주고, 알 수 없으면 빈 문자열. */
+internal fun getDevicePhoneNumber(context: Context): String {
+    if (!canReadDevicePhoneNumber(context)) return ""
+    val subscriptions = context.getSystemService(SubscriptionManager::class.java) ?: return ""
 
-    val telephonyManager = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-    val directNumber = try {
-        telephonyManager?.line1Number.orEmpty()
-    } catch (e: SecurityException) {
+    // 권한이 일부만 있거나 전화 기능이 없는 기기에서도 종료되지 않게 한다.
+    fun numberOf(subscriptionId: Int): String = try {
+        subscriptions.getPhoneNumber(subscriptionId).filter { it.isDigit() }
+    } catch (_: SecurityException) {
+        ""
+    } catch (_: UnsupportedOperationException) {
         ""
     }
-    if (directNumber.isNotBlank()) {
-        return directNumber.filter { it.isDigit() }
-    }
 
-    val subscriptionManager = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
-    val modernNumber = try {
-        subscriptionManager?.activeSubscriptionInfoList
-            ?.asSequence()
-            ?.mapNotNull { info ->
-                subscriptionManager.getPhoneNumber(info.subscriptionId)
-                    ?.filter { it.isDigit() }
-                    ?.takeIf { it.isNotBlank() }
-            }
-            ?.firstOrNull()
-            .orEmpty()
-    } catch (e: SecurityException) {
-        ""
+    val defaultNumber = numberOf(SubscriptionManager.DEFAULT_SUBSCRIPTION_ID)
+    if (defaultNumber.isNotBlank()) return defaultNumber
+    val active = try {
+        subscriptions.activeSubscriptionInfoList.orEmpty()
+    } catch (_: SecurityException) {
+        emptyList()
+    } catch (_: UnsupportedOperationException) {
+        emptyList()
     }
-    if (modernNumber.isNotBlank()) {
-        return modernNumber
-    }
-
-    val subscriptionNumber = try {
-        subscriptionManager?.activeSubscriptionInfoList
-            ?.firstOrNull { !it.number.isNullOrBlank() }
-            ?.number
-            .orEmpty()
-    } catch (e: SecurityException) {
-        ""
-    }
-    if (subscriptionNumber.isNotBlank()) {
-        return subscriptionNumber.filter { it.isDigit() }
-    }
-
-    return ""
+    return active.asSequence().map { numberOf(it.subscriptionId) }.firstOrNull { it.isNotBlank() }.orEmpty()
 }
 
 @Composable
