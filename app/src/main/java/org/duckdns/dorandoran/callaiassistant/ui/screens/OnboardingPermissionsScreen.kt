@@ -136,7 +136,7 @@ fun OnboardingPermissionsScreen(
                 withStyle(style = SpanStyle(color = colors.textStrong)) { append("원활한 통화를 위해\n약관에 동의가 필요합니다") }
             },
             style = FigmaStyle.HeaderBaseStyle,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.width(290.dp)
         )
 
         Spacer(modifier = Modifier.height(40.dp))
