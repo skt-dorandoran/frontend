@@ -62,7 +62,9 @@ class Timeline:
         return best
 
     def flowing(self, seconds=5):
-        return len(self.rows) >= seconds and all(count >= 40 for _, count in self.rows[-seconds:])
+        """최근 몇 초 동안 끊긴 초가 없고 1초에 평균 40개 넘게 왔는지 본다. 세는 시점에 따라 1초의 개수는 조금씩 다르다."""
+        counts = [count for _, count in self.rows[-seconds:]]
+        return len(counts) == seconds and min(counts) >= 10 and sum(counts) >= 40 * seconds
 
 
 async def connect(peer, app_role):
