@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.duckdns.dorandoran.callaiassistant.webrtc.CustomAudioDeviceModule
 import org.duckdns.dorandoran.callaiassistant.webrtc.TtsMixerState
+import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcManager
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -94,7 +95,7 @@ class DtmfLoopbackTest {
         assertTrue("DTMF를 보낼 수 없음", dtmf.canInsertDtmf())
         // 앱처럼 한 번호가 끝난 뒤 다음 번호를 보낸다.
         digits.forEach {
-            assertTrue(dtmf.insertDtmf(it.toString(), 140, 70))
+            assertTrue(dtmf.insertDtmf(it.toString(), WebRtcManager.DTMF_TONE_MS, WebRtcManager.DTMF_GAP_MS))
             SystemClock.sleep(210)
         }
         SystemClock.sleep(1_500)
