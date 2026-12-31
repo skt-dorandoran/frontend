@@ -95,11 +95,13 @@ class DtmfLoopbackTest {
         assertTrue("DTMF를 보낼 수 없음", dtmf.canInsertDtmf())
         // 앱처럼 한 번호가 끝난 뒤 다음 번호를 보낸다.
         digits.forEach {
+            Log.i("DtmfLoopbackTest", "insert $it at=${SystemClock.elapsedRealtime()}")
             assertTrue(dtmf.insertDtmf(it.toString(), WebRtcManager.DTMF_TONE_MS, WebRtcManager.DTMF_GAP_MS))
             SystemClock.sleep(210)
         }
         SystemClock.sleep(1_500)
         Log.i("DtmfLoopbackTest", "sent=$digits heard=${received.digits} frames=${received.frames}")
+        received.timeline.chunked(3000).forEach { Log.i("DtmfLoopbackTest", "timeline $it") }
         assertTrue("받은 음성이 없음", received.frames > 0)
         assertEquals(digits, received.digits)
     }
@@ -161,11 +163,16 @@ class DtmfLoopbackTest {
         private val heard = StringBuilder()
         private var candidate: Char? = null
         private var repeats = 0
+        private var lastDetail = ""
 
         @Volatile
         var frames = 0
             private set
         val digits: String get() = synchronized(heard) { heard.toString() }
+
+        /** 받은 소리를 10ms마다 "시각:세기(dB):번호:두 음의 비율"로 적은 기록. */
+        private val log = StringBuilder()
+        val timeline: String get() = synchronized(heard) { log.toString() }
 
         override fun onData(
             data: java.nio.ByteBuffer, bitsPerSample: Int, sampleRate: Int, channels: Int, count: Int, timestampMs: Long
@@ -174,6 +181,7 @@ class DtmfLoopbackTest {
             val samples = FloatArray(count) { pcm.get(it * channels) / 32768f }
             frames++
             val digit = detect(samples, sampleRate)
+            synchronized(heard) { log.append(SystemClock.elapsedRealtime()).append(':').append(lastDetail).append(' ') }
             repeats = if (digit == candidate) repeats + 1 else 1
             candidate = digit
             if (digit != null && repeats == 3) synchronized(heard) { heard.append(digit) }
@@ -181,11 +189,13 @@ class DtmfLoopbackTest {
 
         private fun detect(samples: FloatArray, rate: Int): Char? {
             val energy = samples.sumOf { (it * it).toDouble() } / samples.size
+            lastDetail = "%.0f".format(10 * kotlin.math.log10(energy + 1e-10))
             if (energy < 1e-5) return null
             val low = LOW.map { power(samples, rate, it) }
             val high = HIGH.map { power(samples, rate, it) }
             val row = low.indices.maxBy { low[it] }
             val column = high.indices.maxBy { high[it] }
+            lastDetail += ":${KEYS[row][column]}:%.2f".format((low[row] + high[column]) / energy)
             // 순수한 두 음이면 두 성분의 세기 합이 전체 에너지와 비슷하다.
             return KEYS[row][column].takeIf { low[row] + high[column] > energy * 0.6 }
         }
