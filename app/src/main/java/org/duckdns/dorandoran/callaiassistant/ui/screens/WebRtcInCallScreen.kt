@@ -657,16 +657,26 @@ fun WebRtcInCallScreen(
     var secondaryNumberHeight by remember { mutableStateOf(0) }
     var noticeHeight by remember(aiNotice, captionArea.width, textScale) { mutableStateOf(0) }
     val noticeLayoutDensity = LocalDensity.current
-    val noticeOverflow = with(noticeLayoutDensity) {
-        val gap = if (tablet == TabletLayout.NONE) 0 else 16.dp.roundToPx()
-        if (aiNotice == null || noticeHeight == 0) 0 else noticeHeight + gap + captionHeight - captionArea.height
+    val noticeGap = with(noticeLayoutDensity) { (if (tablet == TabletLayout.NONE) 8.dp else 16.dp).roundToPx() }
+    // 휴대폰에서 자리가 모자라면 안내와 자막의 간격을 4dp까지 먼저 줄인다.
+    val noticeGapSlack = with(noticeLayoutDensity) { if (tablet == TabletLayout.NONE) 4.dp.roundToPx() else 0 }
+    val noticeOverflow =
+        if (aiNotice == null || noticeHeight == 0) 0 else noticeHeight + noticeGap + captionHeight - captionArea.height
+    // 휴대폰의 여백은 접은 안내와 같은 4dp까지 줄인다.
+    val noticeSqueezeLimit = with(noticeLayoutDensity) { (if (tablet == TabletLayout.NONE) 6.dp else 4.dp).roundToPx() }
+    val isNoticeFolded = noticeOverflow > noticeGapSlack + 2 * noticeSqueezeLimit
+    val noticeSqueeze = if (isNoticeFolded) 0 else ((noticeOverflow - noticeGapSlack).coerceAtLeast(0) + 1) / 2
+    val shownNoticeGap = with(noticeLayoutDensity) {
+        when {
+            !isNoticeFolded -> noticeGap - noticeOverflow.coerceIn(0, noticeGapSlack)
+            tablet != TabletLayout.NONE || viewModel.isNoticeOpened -> 8.dp.roundToPx()
+            // 접은 안내의 높이는 28dp다. 자막이 밀려나지 않게 남는 만큼만 띄운다.
+            else -> (captionArea.height - 28.dp.roundToPx() - captionHeight).coerceIn(0, noticeGap)
+        }.toDp()
     }
-    val noticeSqueezeLimit = with(noticeLayoutDensity) { 4.dp.roundToPx() }
-    val isNoticeFolded = noticeOverflow > 2 * noticeSqueezeLimit
-    val noticeSqueeze = if (isNoticeFolded) 0 else (noticeOverflow.coerceAtLeast(0) + 1) / 2
     // 접어도 자막을 가리면, 위의 큰 글자와 같은 번호를 한 번 더 적은 줄 대신 보인다.
     val isNoticeInHeader = isNoticeFolded && !viewModel.isNoticeOpened && displayNumber == formatPhoneNumber(phoneNumber) &&
-        with(noticeLayoutDensity) { (if (tablet == TabletLayout.NONE) 26.dp else 34.dp).roundToPx() } + captionHeight > captionArea.height
+        with(noticeLayoutDensity) { (if (tablet == TabletLayout.NONE) 32.dp else 34.dp).roundToPx() } + captionHeight > captionArea.height
 
     Box(
         modifier = modifier
@@ -823,7 +833,7 @@ fun WebRtcInCallScreen(
                                                     isOpened = viewModel.isNoticeOpened,
                                                     onOpenedChange = { opened -> viewModel.isNoticeOpened = opened }
                                                 )
-                                                if (tablet != TabletLayout.NONE) Spacer(modifier = Modifier.height(8.dp))
+                                                Spacer(modifier = Modifier.height(shownNoticeGap))
                                             }
                                             else -> {
                                                 AiNoticeBanner(
@@ -832,7 +842,7 @@ fun WebRtcInCallScreen(
                                                     modifier = Modifier.onSizeChanged { size -> noticeHeight = size.height + 2 * noticeSqueeze },
                                                     verticalPadding = with(LocalDensity.current) { NoticePadding - noticeSqueeze.toDp() }
                                                 )
-                                                if (tablet != TabletLayout.NONE) Spacer(modifier = Modifier.height(16.dp))
+                                                Spacer(modifier = Modifier.height(shownNoticeGap))
                                             }
                                         }
                                     }
