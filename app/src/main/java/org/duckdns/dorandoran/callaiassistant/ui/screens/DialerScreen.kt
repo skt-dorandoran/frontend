@@ -1,5 +1,7 @@
 package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.PaddingValues
 import org.duckdns.dorandoran.callaiassistant.ui.components.keyTextSize
 import org.duckdns.dorandoran.callaiassistant.ui.components.keypadFit
 import org.duckdns.dorandoran.callaiassistant.ui.components.KeypadFit
@@ -147,10 +149,16 @@ fun DialerScreen(
             .background(colors.background)
     ) {
         val density = LocalDensity.current
-        val headerHeight = with(density) { maxOf(43.dp, 36.sp.toDp()) }
-        val numberHeight = with(density) { maxOf(44.dp, 34.sp.toDp()) }
-        // 위아래 여백, 헤더, 번호, 검색 결과, 통화 버튼, 탭을 뺀 높이가 키패드와 그 둘레 간격의 몫이다.
-        val keypadArea = maxHeight - 52.dp - headerHeight - numberHeight - 60.dp - 73.dp - 47.dp
+        val headerHeight = with(density) { maxOf(43.dp, 30.sp.toDp() * 1.25f) }
+        val numberHeight = with(density) { maxOf(34.dp, 28.sp.toDp() * 1.2f) }
+        // 위아래 여백, 헤더, 번호, 통화 버튼, 탭을 뺀 높이가 키패드와 그 둘레 간격의 몫이다.
+        val room = maxHeight - 52.dp - headerHeight - numberHeight - 73.dp - 47.dp
+        // 이보다 낮은 화면에서는 검색 결과가 들어갈 한 줄을 미리 비워, 번호를 누르는 동안 키가 움직이지 않게 한다.
+        val isShort = room < 387.dp
+        val matchHeight = with(density) { maxOf(24.dp, 20.sp.toDp()) }
+        // 글자를 키우면 번호 둘레에도 자리를 더 남긴다.
+        val keypadArea = if (isShort) room - matchHeight else room - 24.dp * (density.fontScale - 1f).coerceAtLeast(0f)
+        val matchPadding = if (isShort) PaddingValues(horizontal = 12.dp) else ButtonDefaults.TextButtonContentPadding
         val gapScale = ((keypadArea - 228.dp) / 159.dp).coerceIn(0f, 1f)
         fun gap(normal: Dp) = 8.dp + (normal - 8.dp) * gapScale
         val gaps = gap(24.dp) + gap(18.dp) + gap(24.dp)
@@ -225,7 +233,7 @@ fun DialerScreen(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 44.dp)
+                        .heightIn(min = if (isShort) numberHeight else 44.dp)
                         .wrapContentHeight(Alignment.CenterVertically)
                 )
 
@@ -241,12 +249,12 @@ fun DialerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 60.dp),
+                        .heightIn(min = if (isShort) matchHeight else 60.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     if (contactMatches.isNotEmpty()) {
                         val match = contactMatches.first()
-                        TextButton(onClick = { onCallStarted(match.number) }) {
+                        TextButton(onClick = { onCallStarted(match.number) }, contentPadding = matchPadding) {
                             Text(
                                 text = "${match.name} ",
                                 style = TextStyle(
@@ -268,7 +276,7 @@ fun DialerScreen(
                             )
                         }
                     } else if (contactTotalCount > 0) {
-                        TextButton(onClick = { onOpenContactSearch(phoneNumber) }) {
+                        TextButton(onClick = { onOpenContactSearch(phoneNumber) }, contentPadding = matchPadding) {
                             Text("검색 결과 ${contactTotalCount}건 보기 >")
                         }
                     }

@@ -1,5 +1,8 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.platform.LocalConfiguration
+import org.duckdns.dorandoran.callaiassistant.ui.components.upwardPx
 import org.duckdns.dorandoran.callaiassistant.ui.components.pullUp
 import org.duckdns.dorandoran.callaiassistant.ui.components.fractionHeight
 import org.duckdns.dorandoran.callaiassistant.ui.components.keyTextSize
@@ -653,9 +656,20 @@ fun WebRtcInCallScreen(
                 .statusBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // 분할 화면처럼 아주 낮으면 아래 버튼이 먼저 보이도록 머리말을 줄여 스크롤한다.
+            val screenHeight = LocalConfiguration.current.screenHeightDp.dp
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(
+                        if (screenHeight < 480.dp) {
+                            Modifier
+                                .heightIn(max = screenHeight * 0.25f)
+                                .verticalScroll(rememberScrollState())
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -822,7 +836,8 @@ fun WebRtcInCallScreen(
                             // 자막은 화면이 낮아도 두 줄은 보이게 한다.
                             Modifier.fractionHeight(
                                 fraction = 0.825f,
-                                minHeight = 0.dp,
+                                minHeight = panelInset + controlsHeight + 27.dp +
+                                    with(density) { if (fontScale > 1f) maxOf(48.3.dp, 44.sp.toDp()) else 48.3.dp },
                                 reserve = if (showsCaption) {
                                     with(density) { (captionLineHeight(textScale) * 2).toDp() }
                                 } else {
@@ -865,7 +880,7 @@ fun WebRtcInCallScreen(
                                     .pullUp(if (isCorrectionOpen) 0.dp else 12.dp)
                             ) {
                                 val correctionBoxHeight = (maxHeight - 60.dp - with(density) { maxOf(48.dp, 20.sp.toDp() + 16.dp) })
-                                    .coerceIn(120.dp, 260.dp)
+                                    .coerceIn(120.dp * density.fontScale.coerceIn(1f, 1.6f), 260.dp)
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1219,8 +1234,9 @@ fun WebRtcInCallScreen(
                                             }
                                         }
 
-                                        // pullUp으로 올린 12dp를 더해 아래 상자의 위치를 맞춘다.
-                                        Spacer(modifier = Modifier.height(24.dp))
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        // pullUp으로 올린 만큼 더해 아래 상자의 위치를 맞춘다.
+                                        Spacer(modifier = Modifier.height(with(density) { upwardPx(12.dp).toDp() }))
 
                                         if (textModeLastMyBubble.isNotBlank() && !isAiCorrectionMode) {
                                             Column(
@@ -1352,13 +1368,7 @@ fun WebRtcInCallScreen(
                                     ),
                                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
                                 ) {
-                                    Text(
-                                        text = "직접 말하기",
-                                        maxLines = 2,
-                                        textAlign = TextAlign.Center,
-                                        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp),
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    ModeLabel("직접 말하기")
                                 }
 
                                 Button(
@@ -1380,13 +1390,7 @@ fun WebRtcInCallScreen(
                                     ),
                                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
                                 ) {
-                                    Text(
-                                        text = "AI 보정",
-                                        maxLines = 2,
-                                        textAlign = TextAlign.Center,
-                                        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp),
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    ModeLabel("AI 보정")
                                 }
 
                                 Button(
@@ -1437,13 +1441,7 @@ fun WebRtcInCallScreen(
                                     ),
                                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
                                 ) {
-                                    Text(
-                                        text = "텍스트 통화",
-                                        maxLines = 2,
-                                        textAlign = TextAlign.Center,
-                                        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp),
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    ModeLabel("텍스트 통화")
                                 }
                             }
                         }
@@ -1558,6 +1556,8 @@ fun WebRtcInCallScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = "숫자 키패드",
+                            maxLines = 1,
+                            autoSize = largeFontAutoSize(min = 9.sp, max = 12.sp),
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.textControl
                         )
@@ -1583,6 +1583,26 @@ private enum class AiCorrectionOverlayState {
     RECORDING,
     READY_TO_SEND,
     SENT
+}
+
+/** 기본 글자 크기에서는 지금 모습 그대로 두고, 글자를 키웠을 때만 칸에 맞춘다. */
+@Composable
+private fun largeFontAutoSize(min: TextUnit, max: TextUnit): TextAutoSize? =
+    if (LocalDensity.current.fontScale > 1f) TextAutoSize.StepBased(minFontSize = min, maxFontSize = max) else null
+
+@Composable
+private fun ModeLabel(text: String) {
+    if (LocalDensity.current.fontScale > 1f) {
+        Text(
+            text = text.replace(' ', '\n'),
+            maxLines = 2,
+            textAlign = TextAlign.Center,
+            autoSize = largeFontAutoSize(min = 8.sp, max = 14.sp),
+            overflow = TextOverflow.Ellipsis
+        )
+    } else {
+        Text(text = text, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable

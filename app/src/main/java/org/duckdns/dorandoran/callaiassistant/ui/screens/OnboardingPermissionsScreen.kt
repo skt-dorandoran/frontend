@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import android.content.Intent
 import androidx.compose.foundation.background
@@ -210,7 +211,8 @@ fun OnboardingPermissionsScreen(
                     // ★★★ [여기] 화살표 클릭 시 기존 Activity로 이동하는 코드 ★★★
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .width(40.dp)
+                            .heightIn(min = 40.dp)
                             .clickable {
                                 // DetailActivity가 등록되어 있다면 Intent로 이동
                                 if (item.detailActivity != null) {

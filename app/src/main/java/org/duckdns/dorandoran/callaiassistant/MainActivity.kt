@@ -1,5 +1,8 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.FlowRow
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
@@ -1303,7 +1306,9 @@ private fun MissingPermissionsWarningScreen(
         ) {
             Card {
                 Column(
-                    modifier = Modifier.padding(24.dp),
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
@@ -1320,7 +1325,7 @@ private fun MissingPermissionsWarningScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
                     ) {
@@ -1351,7 +1356,9 @@ private fun DefaultDialerRequestScreen(
     ) {
         androidx.compose.material3.Card {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(

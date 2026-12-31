@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant.ui.components
 
+import androidx.compose.ui.unit.Density
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +17,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
 private val MinEdge = 16.dp
-private val MinBetween = 24.dp
+private val MinBetween = 8.dp
 
 /**
  * [top]은 위에서 [topPadding], [bottom]은 아래에서 [bottomPadding]만큼 띄워 놓는다.
@@ -51,8 +52,9 @@ fun TopBottomLayout(
             val upperY = (topPadding.roundToPx() * ratio).roundToInt()
             val lowerY = height - lower.height - (bottomPadding.roundToPx() * ratio).roundToInt()
             layout(constraints.maxWidth, height) {
-                upper.placeRelative((constraints.maxWidth - upper.width) / 2, upperY)
-                lower.placeRelative((constraints.maxWidth - lower.width) / 2, lowerY)
+                fun centerX(width: Int) = Alignment.CenterHorizontally.align(width, constraints.maxWidth, layoutDirection)
+                upper.place(centerX(upper.width), upperY)
+                lower.place(centerX(lower.width), lowerY)
             }
         }
     }
@@ -67,9 +69,12 @@ fun Modifier.fractionHeight(fraction: Float, minHeight: Dp, reserve: Dp): Modifi
     layout(placeable.width, placeable.height) { placeable.place(0, 0) }
 }
 
+/** offset(y = -distance)와 같은 방식으로 반올림한 픽셀 수. */
+fun Density.upwardPx(distance: Dp): Int = -(-distance).roundToPx()
+
 /** 내용을 [distance]만큼 위로 올리고 그만큼 자리를 덜 차지한다. */
 fun Modifier.pullUp(distance: Dp): Modifier = layout { measurable, constraints ->
-    val shift = distance.roundToPx()
+    val shift = upwardPx(distance)
     val placeable = measurable.measure(constraints.copy(maxHeight = constraints.maxHeight + shift))
     layout(placeable.width, (placeable.height - shift).coerceAtLeast(0)) { placeable.place(0, -shift) }
 }

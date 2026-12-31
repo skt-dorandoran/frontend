@@ -285,7 +285,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                 textAlign = TextAlign.Center,
                                 lineHeight = 38.sp,
                                 maxLines = 2,
-                                autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 28.sp)
+                                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 28.sp)
                             )
                         }
 
@@ -518,7 +518,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                     textAlign = TextAlign.Center,
                                     lineHeight = 38.sp,
                                     maxLines = 2,
-                                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 28.sp)
+                                    autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 28.sp)
                                 )
                             }
                         },

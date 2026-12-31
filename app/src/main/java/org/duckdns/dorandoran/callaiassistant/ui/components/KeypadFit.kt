@@ -13,6 +13,7 @@ private val KeyHeight = 66.dp
 private val KeyGap = 19.dp
 private val MinKeyGap = 4.dp
 private const val MIN_KEY_SCALE = 48f / 66f
+private const val MAX_KEY_SCALE = 1.3f
 
 /** 숫자 키패드 네 줄의 크기. [scale]이 1이면 시안 치수(키 66dp, 간격 19dp) 그대로다. */
 @Immutable
@@ -35,12 +36,13 @@ fun keypadFit(available: Dp, fontScale: Float): KeypadFit {
         val scale = ((available - 3 * gap) / (4 * KeyHeight)).coerceIn(MIN_KEY_SCALE, 1f)
         return KeypadFit(scale, gap)
     }
-    val scale = ((available - 3 * KeyGap) / (4 * KeyHeight)).coerceIn(1f, fontScale.coerceAtLeast(1f))
+    val scale = ((available - 3 * KeyGap) / (4 * KeyHeight)).coerceIn(1f, fontScale.coerceIn(1f, MAX_KEY_SCALE))
     return KeypadFit(scale, KeyGap)
 }
 
 /** 시스템 글자 크기를 따르되 키 안에 들어가는 크기까지만 키운다. */
 @Composable
 fun KeypadFit.keyTextSize(size: TextUnit): TextUnit = with(LocalDensity.current) {
-    if (fontScale == 1f && scale == 1f) size else min(size.toDp(), (size.value * scale).dp).toSp()
+    // 줄 높이가 칸을 넘지 않게 4% 작게 잡는다.
+    if (fontScale == 1f && scale == 1f) size else min(size.toDp(), (size.value * scale * 0.96f).dp).toSp()
 }

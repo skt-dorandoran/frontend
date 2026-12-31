@@ -7,8 +7,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.text.TextAutoSize
 import android.media.AudioManager
@@ -145,7 +143,6 @@ fun CallTypingScreen(
     val density = LocalDensity.current
     // 큰 글자에서는 입력줄이 76dp보다 높아진다.
     var bottomBarHeight by remember { mutableStateOf(76.dp) }
-    val imeBottom = WindowInsets.ime
 
     DisposableEffect(webRtcManager) {
         webRtcManager.setTextCallModeActive(true)
@@ -284,7 +281,7 @@ fun CallTypingScreen(
                         text = typingHeaderDisplayInfo.primary,
                         modifier = Modifier.weight(1f, fill = false),
                         maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 16.sp),
+                        autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 16.sp),
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
@@ -341,129 +338,130 @@ fun CallTypingScreen(
             )
         )
 
-        aiNotice?.let {
-            AiNoticeBanner(
-                notice = it,
-                textScale = textScale,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp)
-            )
-        }
+        // 입력줄 높이를 먼저 정하고 남은 자리를 안내, 대화, 추천 답변이 나눠 쓴다.
+        Column(modifier = Modifier.weight(1f)) {
+            aiNotice?.let {
+                AiNoticeBanner(
+                    notice = it,
+                    textScale = textScale,
+                    modifier = Modifier
+                        .atMostRemaining { height -> height * 6 / 10 }
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                )
+            }
 
-        // 메시지 영역 (스크롤 가능)
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .background(typingBodyBackground)
-        ) {
-            LazyColumn(
-                state = listState,
+            // 메시지 영역 (스크롤 가능)
+            Box(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                reverseLayout = true
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .background(typingBodyBackground)
             ) {
-                // 메시지를 역순으로 표시 (최신 메시지가 맨 아래)
-                items(displayMessages.size) { index ->
-                    val message = displayMessages[displayMessages.size - 1 - index]
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = if (message.isFromMe) Arrangement.End else Arrangement.Start
-                    ) {
-                        if (!message.isFromMe) {
-                            RemoteMessageBubble(
-                                message = message,
-                                textScale = textScale,
-                                textFontWeight = FontWeight.SemiBold
-                            )
-                        } else {
-                            MyMessageBubble(
-                                message = message,
-                                textScale = textScale,
-                                textFontWeight = FontWeight.SemiBold
-                            )
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    reverseLayout = true
+                ) {
+                    // 메시지를 역순으로 표시 (최신 메시지가 맨 아래)
+                    items(displayMessages.size) { index ->
+                        val message = displayMessages[displayMessages.size - 1 - index]
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = if (message.isFromMe) Arrangement.End else Arrangement.Start
+                        ) {
+                            if (!message.isFromMe) {
+                                RemoteMessageBubble(
+                                    message = message,
+                                    textScale = textScale,
+                                    textFontWeight = FontWeight.SemiBold
+                                )
+                            } else {
+                                MyMessageBubble(
+                                    message = message,
+                                    textScale = textScale,
+                                    textFontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
 
-        // 입력 블럭 바로 위 고정 AI 추천 답변
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(typingBodyBackground)
-                // 추천 답변이 길어도 입력줄은 화면 안에 남긴다.
-                .layout { measurable, constraints ->
-                    val reserved = imeBottom.getBottom(this) + (bottomBarHeight + 40.dp).roundToPx()
-                    val placeable = measurable.measure(
-                        constraints.copy(maxHeight = (constraints.maxHeight - reserved).coerceAtLeast(0))
-                    )
-                    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-                }
-                .verticalScroll(rememberScrollState())
-                .padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            val refreshInfiniteTransition = rememberInfiniteTransition(label = "typing_refresh_rotation")
-            val refreshRotationAngle by refreshInfiniteTransition.animateFloat(
-                initialValue = 0f,
-                targetValue = -360f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 800, easing = LinearEasing),
-                    repeatMode = RepeatMode.Restart
-                ),
-                label = "typing_refresh_angle"
-            )
-            Row(
-                modifier = Modifier.padding(end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+            // 입력 블럭 바로 위 고정 AI 추천 답변
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(typingBodyBackground)
+                    // 추천 답변이 길어도 대화가 보일 자리를 남긴다.
+                    .atMostRemaining { height -> height - with(density) { 40.dp.roundToPx() } }
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.Lightbulb,
-                    contentDescription = "AI 추천",
-                    tint = Color(0xFFFFC107),
-                    modifier = Modifier.size(16.dp)
+                val refreshInfiniteTransition = rememberInfiniteTransition(label = "typing_refresh_rotation")
+                val refreshRotationAngle by refreshInfiniteTransition.animateFloat(
+                    initialValue = 0f,
+                    targetValue = -360f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 800, easing = LinearEasing),
+                        repeatMode = RepeatMode.Restart
+                    ),
+                    label = "typing_refresh_angle"
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text(
-                    text = if (isSendingAiSuggestion) "AI 추천 답변 전송 중.." else "AI 추천 답변",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                IconButton(
-                    enabled = !isRefreshingAiSuggestions && !isInlineKeypadVisible,
-                    onClick = { viewModel.refreshAiSuggestions() },
-                    modifier = Modifier.size(22.dp)
+                Row(
+                    modifier = Modifier.padding(end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_redirect_refresh),
-                        contentDescription = "추천 새로고침",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(12.6.dp)
-                            .rotate(if (isRefreshingAiSuggestions) refreshRotationAngle else 0f)
+                        imageVector = Icons.Default.Lightbulb,
+                        contentDescription = "AI 추천",
+                        tint = Color(0xFFFFC107),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (isSendingAiSuggestion) "AI 추천 답변 전송 중.." else "AI 추천 답변",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    IconButton(
+                        enabled = !isRefreshingAiSuggestions && !isInlineKeypadVisible,
+                        onClick = { viewModel.refreshAiSuggestions() },
+                        modifier = Modifier.size(22.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_redirect_refresh),
+                            contentDescription = "추천 새로고침",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(12.6.dp)
+                                .rotate(if (isRefreshingAiSuggestions) refreshRotationAngle else 0f)
+                        )
+                    }
+                }
+
+                sharedSuggestions.forEach { suggestion ->
+                    SuggestionButton(
+                        text = suggestion,
+                        isLoading = isRefreshingAiSuggestions,
+                        controlsEnabled = !isInlineKeypadVisible,
+                        useGradientBorder = true,
+                        modifier = Modifier.fillMaxWidth(0.62f),
+                        onClick = {
+                            if (isRefreshingAiSuggestions || suggestion.isBlank()) return@SuggestionButton
+                            sendMessageNow(suggestion)
+                        }
                     )
                 }
             }
 
-            sharedSuggestions.forEach { suggestion ->
-                SuggestionButton(
-                    text = suggestion,
-                    isLoading = isRefreshingAiSuggestions,
-                    controlsEnabled = !isInlineKeypadVisible,
-                    useGradientBorder = true,
-                    modifier = Modifier.fillMaxWidth(0.62f),
-                    onClick = {
-                        if (isRefreshingAiSuggestions || suggestion.isBlank()) return@SuggestionButton
-                        sendMessageNow(suggestion)
-                    }
-                )
-            }
         }
 
         // BottomBar (고정)
@@ -660,6 +658,11 @@ fun CallTypingScreen(
     }
 }
 
+
+private fun Modifier.atMostRemaining(limit: (Int) -> Int): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(maxHeight = limit(constraints.maxHeight).coerceAtLeast(0)))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
 
 @Composable
 private fun SuggestionButton(
