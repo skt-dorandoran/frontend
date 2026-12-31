@@ -16,7 +16,9 @@ import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.Timer
 import java.util.UUID
+import kotlin.concurrent.schedule
 
 data class RealtimeSttPayload(
     val text: String,
@@ -50,6 +52,7 @@ class RealtimeTranscribeWsClient(
     companion object {
         private const val WS_PATH = "/api/v1/speech/transcribe/ws"
         private const val TARGET_SAMPLE_RATE = 16000
+        private const val MAX_RECONNECT_DELAY_MS = 15_000L
     }
 
     @Volatile
@@ -61,6 +64,8 @@ class RealtimeTranscribeWsClient(
     @Volatile
     private var closedByClient: Boolean = false
     private var hasRetried: Boolean = false
+    private var reconnects = 0
+    private var reconnectTimer: Timer? = null
 
     @Synchronized
     fun connect() {
@@ -78,6 +83,8 @@ class RealtimeTranscribeWsClient(
                 override fun onOpen(webSocket: WebSocket, response: Response) {
                     connected = true
                     hasLoggedAudioRequest = false
+                    synchronized(this@RealtimeTranscribeWsClient) { reconnects = 0 }
+                    auth.onCaptionConnected()
                     val initPayload = JSONObject().apply {
                         put("sampleRate", TARGET_SAMPLE_RATE)
                         put("callId", callId)
@@ -101,13 +108,16 @@ class RealtimeTranscribeWsClient(
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                     connected = false
                     Log.d(tag, "STT WS closing: $code/$reason")
+                    webSocket.close(1000, null)
                     if (!closedByClient) auth.report(AiNotice.CAPTION_UNAVAILABLE)
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                     connected = false
-                    ws = null
+                    synchronized(this@RealtimeTranscribeWsClient) { ws = null }
                     Log.d(tag, "STT WS closed: $code/$reason")
+                    // 1008은 서버가 거절한 것이라 다시 연결해도 같다.
+                    if (code != 1008) scheduleReconnect()
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -128,14 +138,31 @@ class RealtimeTranscribeWsClient(
                     }
                     Log.e(tag, "STT WS failure: $reason")
                     onError(reason)
+                    if (t !is AuthRequiredException && (response == null || response.code >= 500)) scheduleReconnect()
                 }
             }
         )
     }
 
+    /** 네트워크나 서버 문제로 끊기면 통화가 끝날 때까지 간격을 늘려 가며 다시 연결한다. */
+    @Synchronized
+    private fun scheduleReconnect() {
+        if (closedByClient) return
+        val delayMs = (1_000L shl reconnects.coerceAtMost(4)).coerceAtMost(MAX_RECONNECT_DELAY_MS)
+        reconnects++
+        reconnectTimer?.cancel()
+        reconnectTimer = Timer(true).apply {
+            schedule(delayMs) {
+                cancel()
+                connect()
+            }
+        }
+    }
+
     @Synchronized
     fun disconnect() {
         closedByClient = true
+        reconnectTimer?.cancel()
         val finalizePayload = JSONObject().put("type", "finalize").toString()
         Log.d(tag, "Crisis/comprehension request finalize: $finalizePayload")
         ws?.send(finalizePayload)

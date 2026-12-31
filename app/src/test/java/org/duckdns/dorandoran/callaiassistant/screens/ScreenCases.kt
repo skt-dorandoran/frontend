@@ -159,6 +159,7 @@ private fun InCall(
     state: WebRtcConnectionState,
     long: Boolean = false,
     number: String = NUMBER,
+    isReconnecting: Boolean = false,
     model: CallViewModel? = null,
     extra: CallViewModel.() -> Unit = {}
 ) {
@@ -170,18 +171,20 @@ private fun InCall(
         webRtcManager = androidx.compose.runtime.remember { WebRtcManager(context.applicationContext) },
         onEndCall = {},
         enableIntroPromptPlayback = false,
-        viewModel = androidx.compose.runtime.remember { model ?: callViewModel(long, extra = extra) }
+        viewModel = androidx.compose.runtime.remember { model ?: callViewModel(long, extra = extra) },
+        isReconnecting = isReconnecting
     )
 }
 
 @Composable
-private fun Typing(extra: CallViewModel.() -> Unit = {}) {
+private fun Typing(extra: CallViewModel.() -> Unit = {}, isReconnecting: Boolean = false) {
     val context = androidx.compose.ui.platform.LocalContext.current
     CallTypingScreen(
         navController = rememberNavController(),
         viewModel = androidx.compose.runtime.remember { callViewModel(false, extra = extra) },
         webRtcManager = androidx.compose.runtime.remember { WebRtcManager(context.applicationContext) },
-        onEndCall = {}
+        onEndCall = {},
+        isReconnecting = isReconnecting
     )
 }
 
@@ -241,6 +244,12 @@ val screenCases = listOf(
         }
     ),
     ScreenCase("typing", hidesNavigationBar = true, prepare = saveReplies, content = { Typing() }),
+    ScreenCase("call-reconnecting", hidesNavigationBar = true, content = {
+        InCall(WebRtcConnectionState.IN_CALL, isReconnecting = true)
+    }),
+    ScreenCase("typing-reconnecting", hidesNavigationBar = true, prepare = saveReplies, content = {
+        Typing(isReconnecting = true)
+    }),
     ScreenCase("telecom-ringing", hidesNavigationBar = true, content = {
         InCallScreen(NUMBER, "행복 병원", CallState.RINGING, 0, onAnswerCall = {}, onEndCall = {})
     }),
@@ -295,7 +304,7 @@ val screenCases = listOf(
     // 빠른 문구를 펼쳐 추천 답변이 가려진 동안 새 추천이 오면 글자로 알린다.
     ScreenCase(
         "typing-keyboard-new", hidesNavigationBar = true, keyboardHeightDp = 260,
-        prepare = saveReplies, content = { Typing { typingViewModel = this } },
+        prepare = saveReplies, content = { Typing({ typingViewModel = this }) },
         act = {
             openFolded("빠른 문구 3개")
             longSuggestions(typingViewModel)
@@ -359,7 +368,7 @@ val screenCases = listOf(
         )
     }),
     ScreenCase("typing-many", hidesNavigationBar = true, prepare = saveReplies, content = {
-        Typing { manyMessages(); longSuggestions() }
+        Typing({ manyMessages(); longSuggestions() })
     }),
     ScreenCase("typing-keypad", hidesNavigationBar = true, content = { Typing() }, act = {
         // 입력칸 왼쪽의 키패드 버튼에는 이름이 없어 위치로 찾는다.

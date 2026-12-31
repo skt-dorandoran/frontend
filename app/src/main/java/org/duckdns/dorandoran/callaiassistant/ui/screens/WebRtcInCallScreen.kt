@@ -119,6 +119,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
+import org.duckdns.dorandoran.callaiassistant.auth.AiNotice
 import org.duckdns.dorandoran.callaiassistant.ui.components.AiNoticeBanner
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
@@ -220,7 +221,8 @@ fun WebRtcInCallScreen(
     enableIntroPromptPlayback: Boolean = true,
     navController: NavController? = null,
     modifier: Modifier = Modifier,
-    viewModel: CallViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    viewModel: CallViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
+    isReconnecting: Boolean = webRtcManager.isReconnecting.collectAsState().value
 ) {
     val hasPlayedIntroPrompt by viewModel.introPromptPlayed.collectAsState()
     var selectedMode by remember { mutableStateOf(CallMode.DIRECT) }
@@ -262,7 +264,8 @@ fun WebRtcInCallScreen(
     var isSpeakerphoneOn by remember { mutableStateOf(audioManager.isSpeakerActive()) }
     var hasAppliedInitialSpeakerphoneOff by remember { mutableStateOf(false) }
     // 음성 클론 TTS 분기용 상태
-    val aiNotice by ApiClient.auth.notice.collectAsState()
+    val authNotice by ApiClient.auth.notice.collectAsState()
+    val aiNotice = if (isReconnecting) AiNotice.RECONNECTING else authNotice
     val voiceId = remember { org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore.getVoiceId(context) }
     val isVoiceCloneEnabled = remember { org.duckdns.dorandoran.callaiassistant.SettingsStore.isVoiceCloneEnabled(context) }
     val introPromptEnabled = SettingsStore.isCallIntroPromptEnabled(context)
@@ -696,7 +699,7 @@ fun WebRtcInCallScreen(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 Text(
-                    text = when (connectionState) {
+                    text = if (isReconnecting) "T.mate 연결 중" else when (connectionState) {
                         WebRtcConnectionState.DISCONNECTED -> "통화 종료"
                         WebRtcConnectionState.CONNECTED -> "T.mate 연결 중"
                         WebRtcConnectionState.IN_CALL -> "통화 시간 ${formatDuration(callDurationSeconds)}"

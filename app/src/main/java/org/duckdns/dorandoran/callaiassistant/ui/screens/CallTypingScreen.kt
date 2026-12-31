@@ -87,6 +87,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.foundation.layout.imePadding
 import androidx.navigation.NavController
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
+import org.duckdns.dorandoran.callaiassistant.auth.AiNotice
 import org.duckdns.dorandoran.callaiassistant.ui.components.AiNoticeBanner
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.R
@@ -125,7 +126,8 @@ fun CallTypingScreen(
     navController: NavController,
     viewModel: CallViewModel,
     webRtcManager: WebRtcManager,
-    onEndCall: () -> Unit
+    onEndCall: () -> Unit,
+    isReconnecting: Boolean = webRtcManager.isReconnecting.collectAsState().value
 ) {
     val callInfo by viewModel.callInfo.collectAsState()
     val messages by viewModel.messages.collectAsState()
@@ -151,7 +153,8 @@ fun CallTypingScreen(
     var isSendingAiSuggestion by remember { mutableStateOf(false) }
     var isInlineKeypadVisible by remember { mutableStateOf(false) }
     var isBackNavigationInProgress by remember { mutableStateOf(false) }
-    val aiNotice by ApiClient.auth.notice.collectAsState()
+    val authNotice by ApiClient.auth.notice.collectAsState()
+    val aiNotice = if (isReconnecting) AiNotice.RECONNECTING else authNotice
     val voiceId = remember { VoiceCloneStore.getVoiceId(context) }
     val isVoiceCloneEnabled = remember { SettingsStore.isVoiceCloneEnabled(context) }
     val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_DTMF, 80) }

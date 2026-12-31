@@ -1,0 +1,133 @@
+name: 통화 재연결 검사
+
+# 러너 안의 시그널링 서버와 Chrome으로 통화하면서 네트워크를 끊어 본다. 20분쯤 걸려 직접 실행할 때만 돌린다.
+on:
+  workflow_dispatch:
+    inputs:
+      server:
+        description: 시험할 backend 브랜치
+        default: develop
+
+permissions:
+  contents: read
+
+concurrency:
+  group: call-reconnect-${{ github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # 에뮬레이터에서 본 실행 서버의 주소
+      API_BASE_URL: http://10.0.2.2:8765
+      WS_BASE_URL: ws://10.0.2.2:8765
+      SIGNALING_URL: ws://10.0.2.2:8080/
+    steps:
+      # webrtc-build(약 1.4GB)는 앱 빌드에 쓰지 않으므로 받지 않는다.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/webrtc-build/
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Android SDK 설치
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$sdkmanager" --install "platforms;android-37.1" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+
+      - run: ./gradlew --no-daemon assembleDebug
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  reconnect:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: apk
+          path: apk
+
+      # 운영 서버를 쓰지 않도록 시그널링 서버를 러너 안에서 실행한다.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: skt-dorandoran/backend
+          ref: ${{ inputs.server }}
+          path: backend
+          sparse-checkout: signaling
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: 시그널링 서버 실행
+        working-directory: backend/signaling
+        run: |
+          npm ci --silent
+          AUTH_SECRET="call-check-$(printf 'x%.0s' {1..32})" \
+            PORT=8090 nohup node server.js > signaling.log 2>&1 &
+
+      - name: 에뮬레이터 시작
+        env:
+          IMAGE: system-images;android-36;google_apis;x86_64
+          ANDROID_AVD_HOME: ${{ runner.temp }}/avd
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          mkdir -p "$ANDROID_AVD_HOME"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          # 내려받은 파일이 가끔 깨져 있어 다시 시도한다.
+          for attempt in 1 2 3; do
+            (yes || true) | "$tools/sdkmanager" --install emulator platform-tools "$IMAGE" > /dev/null && break
+            [ "$attempt" = 3 ] && exit 1
+            sleep 10
+          done
+          echo no | "$tools/avdmanager" create avd -n call -k "$IMAGE" -d pixel_6
+          echo "disk.dataPartition.size=8G" >> "$ANDROID_AVD_HOME/call.avd/config.ini"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          # API 37 이미지는 이 두 기능이 모두 켜져 있어야 화면을 읽을 수 있는데, 에뮬레이터가 켜 주지 않는다.
+          nohup "$ANDROID_HOME/emulator/emulator" -avd call -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -feature GLDirectMem,HasSharedSlotsHostMemoryAllocator -memory 4096 -cores 4 > emulator.log 2>&1 &
+          timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+
+      - name: 시험
+        run: |
+          python3 -m venv venv
+          venv/bin/pip install --quiet aiohttp==3.14.5 aiortc==1.18.1 playwright
+          venv/bin/python .github/scripts/call_check/reconnect.py apk/app-debug.apk result
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: reconnect
+          path: |
+            result/
+            emulator.log
+            backend/signaling/signaling.log
+          retention-days: 7
