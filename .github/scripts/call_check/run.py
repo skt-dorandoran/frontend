@@ -415,5 +415,6 @@ async def main():
     sys.exit(bool(failures))
 
 
-print("서버 포트", PORT)
-asyncio.run(main())
+if __name__ == "__main__":
+    print("서버 포트", PORT)
+    asyncio.run(main())
