@@ -49,6 +49,8 @@ class LockScreenTest {
             // 배터리 설정 요청 화면이 앱을 가리지 않게 한다.
             .putLong("battery_unrestricted_prompt_at", System.currentTimeMillis() + 3_600_000L)
             .commit()
+        // 시스템의 전체 화면 안내가 응답 버튼을 가리지 않게 한다.
+        shell("settings put secure immersive_mode_confirmations confirmed")
         shell("input keyevent KEYCODE_WAKEUP")
         shell("wm dismiss-keyguard")
         app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -114,7 +116,11 @@ class LockScreenTest {
         }
 
         assertTrue("화면이 켜지지 않음", waitFor { power.isInteractive })
-        assertTrue("잠금 화면 위에 응답 버튼이 보이지 않음", waitFor { isAnswerButtonVisible() })
+        val answerVisible = waitFor { isAnswerButtonVisible() }
+        assertTrue(
+            "잠금 화면 위에 응답 버튼이 보이지 않음: 앞의 창=${instrumentation.uiAutomation.rootInActiveWindow?.packageName}, 화면=${resumedNames()}",
+            answerVisible
+        )
         assertTrue(isLocked())
         Log.i("LockScreenTest", "incoming screen=${resumedNames()}")
 
