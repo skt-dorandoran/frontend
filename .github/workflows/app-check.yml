@@ -68,6 +68,13 @@ jobs:
           python3 .github/scripts/check_manifest.py inspect/release-manifest.xml | tee inspect/summary.txt
           exit "${PIPESTATUS[0]}"
 
+      - name: 16KB 페이지 정렬 확인
+        run: |
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          python3 .github/scripts/check_page_size.py "$apk" | tee inspect/page-size.txt
+          [ "${PIPESTATUS[0]}" = 0 ]
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
+
       - name: 의존성 목록
         run: ./gradlew --no-daemon -q :app:dependencies --configuration releaseRuntimeClasspath > inspect/dependencies.txt
 
