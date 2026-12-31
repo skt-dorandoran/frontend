@@ -99,13 +99,12 @@ jobs:
             [ "$attempt" = 3 ] && exit 1
             sleep 10
           done
-          # API 37 이미지는 에뮬레이터가 알리는 이 확장과 맞지 않아 화면을 읽을 때 시스템이 종료된다. 이름을 바꿔 쓰지 않게 한다.
-          sed -i 's/ANDROID_EMU_read_color_buffer_dma/ANDROID_EMU_xxxx_color_buffer_dma/' "$ANDROID_HOME/emulator/lib64/libgfxstream_backend.so"
           echo no | "$tools/avdmanager" create avd -n call -k "$IMAGE" -d pixel_6
           echo "disk.dataPartition.size=8G" >> "$ANDROID_AVD_HOME/call.avd/config.ini"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          # API 37 이미지는 GLDirectMem이 꺼져 있으면 화면을 읽을 때 시스템이 종료된다. 에뮬레이터가 37에서는 켜 주지 않는다.
           nohup "$ANDROID_HOME/emulator/emulator" -avd call -no-window -no-audio -no-boot-anim -no-snapshot \
-            -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
+            -gpu swiftshader_indirect -feature GLDirectMem -memory 4096 -cores 4 > emulator.log 2>&1 &
           timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
             'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
 
