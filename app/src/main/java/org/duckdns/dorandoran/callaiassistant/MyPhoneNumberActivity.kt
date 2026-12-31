@@ -7,10 +7,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import android.Manifest
 import android.os.Bundle
-import android.telephony.SubscriptionManager
-import android.telephony.TelephonyManager
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -56,7 +53,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.ContextCompat
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
 import org.duckdns.dorandoran.callaiassistant.util.extractPhoneDigits
@@ -231,55 +227,6 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
                 }
             }
         }
-    }
-}
-
-private fun getDevicePhoneNumber(context: android.content.Context): String {
-    val hasReadPhoneState = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.READ_PHONE_STATE
-    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-    val hasReadPhoneNumbers = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.READ_PHONE_NUMBERS
-    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-
-    if (!hasReadPhoneState && !hasReadPhoneNumbers) {
-        return ""
-    }
-
-    return try {
-        val telephonyManager = context.getSystemService(android.content.Context.TELEPHONY_SERVICE) as? TelephonyManager
-        val directNumber = telephonyManager?.line1Number.orEmpty()
-        if (directNumber.isNotBlank()) {
-            return directNumber.filter { it.isDigit() }
-        }
-
-        val subscriptionManager = context.getSystemService(android.content.Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
-        val modernNumber = subscriptionManager?.activeSubscriptionInfoList
-            ?.asSequence()
-            ?.mapNotNull { info ->
-                subscriptionManager.getPhoneNumber(info.subscriptionId)
-                    ?.filter { it.isDigit() }
-                    ?.takeIf { it.isNotBlank() }
-            }
-            ?.firstOrNull()
-            .orEmpty()
-        if (modernNumber.isNotBlank()) {
-            return modernNumber
-        }
-
-        val subscriptionNumber = subscriptionManager?.activeSubscriptionInfoList
-            ?.firstOrNull { !it.number.isNullOrBlank() }
-            ?.number
-            .orEmpty()
-        if (subscriptionNumber.isNotBlank()) {
-            return subscriptionNumber.filter { it.isDigit() }
-        }
-
-        ""
-    } catch (e: SecurityException) {
-        ""
     }
 }
 
