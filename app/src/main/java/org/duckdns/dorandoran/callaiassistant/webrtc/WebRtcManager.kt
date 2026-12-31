@@ -418,9 +418,6 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         val communicationDevice = audioManager.communicationDevice
         routeBluetooth = communicationDevice?.let { it.isBluetoothCommunicationDevice() } ?: false
         routeSpeaker = routeSpeaker || communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-
-        @Suppress("DEPRECATION")
-        routeSpeaker = routeSpeaker || audioManager.isSpeakerphoneOn
         bluetoothRouteActive = routeBluetooth
         speakerRouteActive = routeSpeaker
     }

@@ -1,0 +1,108 @@
+"""통화 시험용 가짜 백엔드, 시그널링 서버, 상대방. 실제 서버와 계정은 쓰지 않는다."""
+import asyncio
+import json
+import uuid
+
+from aiohttp import WSMsgType, web
+from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
+from aiortc.contrib.media import MediaBlackhole
+from aiortc.mediastreams import AudioStreamTrack
+from aiortc.sdp import candidate_from_sdp
+
+PORT = 8765
+
+
+class Peer:
+    """앱에 전화를 걸고 앱이 보낸 소리의 RTP 패킷 수를 센다."""
+
+    def __init__(self):
+        self.listeners = []
+        self.connected = asyncio.Event()
+        self.pc = None
+        self.call_id = None
+        self.accepted = 0
+
+    async def app(self):
+        app = web.Application()
+        app.router.add_post("/api/v1/auth/register", self.token)
+        app.router.add_post("/api/v1/auth/refresh", self.token)
+        app.router.add_get("/api/v1/call/ice-servers", self.ice_servers)
+        app.router.add_get("/signaling", self.signaling)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        await web.TCPSite(runner, "0.0.0.0", PORT).start()
+
+    async def token(self, _):
+        return web.json_response({"accessToken": "test-token", "expiresIn": 86400})
+
+    async def ice_servers(self, _):
+        return web.json_response({"iceServers": [], "expiresIn": 3600})
+
+    async def signaling(self, request):
+        ws = web.WebSocketResponse()
+        await ws.prepare(request)
+        async for message in ws:
+            if message.type != WSMsgType.TEXT:
+                continue
+            data = json.loads(message.data)
+            await self.on_message(ws, data)
+        if ws in self.listeners:
+            self.listeners.remove(ws)
+        return ws
+
+    async def on_message(self, ws, data):
+        kind = data.get("type")
+        if kind == "subscribe":
+            self.listeners.append(ws)
+        elif data.get("callId") != self.call_id:
+            return
+        elif kind == "accept":
+            self.accepted += 1
+            await self.offer()
+        elif kind == "answer" and self.pc:
+            await self.pc.setRemoteDescription(RTCSessionDescription(data["answer"]["sdp"], "answer"))
+        elif kind == "ice" and self.pc and self.pc.remoteDescription:
+            raw = data["candidate"]
+            candidate = candidate_from_sdp(raw["candidate"].removeprefix("candidate:"))
+            candidate.sdpMid, candidate.sdpMLineIndex = raw["sdpMid"], raw["sdpMLineIndex"]
+            await self.pc.addIceCandidate(candidate)
+
+    async def send(self, **data):
+        for ws in list(self.listeners):
+            await ws.send_json({"roomId": "", **data, "callId": self.call_id})
+
+    async def ring(self):
+        self.call_id = str(uuid.uuid4())
+        self.connected.clear()
+        await self.send(type="incoming", callerNumber="01000000000")
+
+    async def offer(self):
+        self.pc = pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
+        sink = MediaBlackhole()
+
+        @pc.on("track")
+        async def on_track(track):
+            sink.addTrack(track)
+            await sink.start()
+
+        @pc.on("connectionstatechange")
+        def on_state():
+            if pc.connectionState == "connected":
+                self.connected.set()
+
+        pc.addTrack(AudioStreamTrack())
+        await asyncio.sleep(1)  # 앱이 PeerConnection을 만들 시간을 준다.
+        await pc.setLocalDescription(await pc.createOffer())
+        await self.send(type="offer", offer={"type": "offer", "sdp": pc.localDescription.sdp})
+
+    async def packets(self):
+        if not self.pc:
+            return 0
+        stats = await self.pc.getStats()
+        return sum(s.packetsReceived for s in stats.values() if s.type == "inbound-rtp")
+
+    async def hangup(self):
+        await self.send(type="hangup")
+        if self.pc:
+            await self.pc.close()
+            self.pc = None

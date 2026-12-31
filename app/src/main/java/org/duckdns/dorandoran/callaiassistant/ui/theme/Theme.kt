@@ -1,6 +1,8 @@
 package org.duckdns.dorandoran.callaiassistant.ui.theme
 
 import android.app.Activity
+import android.os.Build
+import android.view.Window
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -137,8 +139,7 @@ fun CallaiassistantTheme(
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
-            window.statusBarColor = colorScheme.surface.toArgb()
-            window.navigationBarColor = colorScheme.surface.toArgb()
+            window.setSystemBarColor(colorScheme.surface.toArgb())
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = !darkTheme
                 isAppearanceLightNavigationBars = !darkTheme
@@ -153,4 +154,11 @@ fun CallaiassistantTheme(
             content = { ReferenceScale(content) }
         )
     }
+}
+
+@Suppress("DEPRECATION")
+private fun Window.setSystemBarColor(color: Int) {
+    // 안드로이드 15부터 상태 바 색은 시스템이 무시하고, 내비게이션 바 색은 3버튼일 때만 쓴다.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) statusBarColor = color
+    navigationBarColor = color
 }

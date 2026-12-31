@@ -7,6 +7,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.util.Log
+import org.duckdns.dorandoran.callaiassistant.CallListeningService
 
 /**
  * WebRTC 통화용 오디오 관리 (AppRTCAudioManager 패턴 기반)
@@ -22,7 +23,6 @@ class CallAudioManager(private val context: Context) {
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var savedAudioMode = AudioManager.MODE_NORMAL
-    private var savedSpeakerphoneOn = false
     private var audioFocusRequest: AudioFocusRequest? = null
     private var audioFocusListener: AudioManager.OnAudioFocusChangeListener? = null
     private var isStarted = false
@@ -37,9 +37,9 @@ class CallAudioManager(private val context: Context) {
             refreshRoute()
             return
         }
+        CallListeningService.setCallInProgress(context, true)
         try {
             savedAudioMode = audioManager.mode
-            savedSpeakerphoneOn = audioManager.isSpeakerphoneOn
             manualSpeakerEnabled = false
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             requestAudioFocus()
@@ -56,11 +56,11 @@ class CallAudioManager(private val context: Context) {
      * 통화 종료 시 호출. 원래 오디오 모드 복원.
      */
     fun stop() {
+        CallListeningService.setCallInProgress(context, false)
         try {
             unregisterAudioDeviceCallback()
             abandonAudioFocus()
             clearCommunicationDevice()
-            audioManager.isSpeakerphoneOn = savedSpeakerphoneOn
             audioManager.mode = savedAudioMode
             manualSpeakerEnabled = false
             isStarted = false
@@ -127,9 +127,7 @@ class CallAudioManager(private val context: Context) {
                 earpieceDevice != null -> setCommunicationDevice(earpieceDevice, "earpiece(no-speaker-fallback)")
                 else -> {
                     clearCommunicationDevice()
-                    @Suppress("DEPRECATION")
-                    audioManager.isSpeakerphoneOn = true
-                    Log.w(TAG, "No communication devices, fallback to legacy speakerphone ON")
+                    Log.w(TAG, "No communication devices for speakerphone")
                 }
             }
             return
@@ -145,9 +143,7 @@ class CallAudioManager(private val context: Context) {
             }
             else -> {
                 clearCommunicationDevice()
-                @Suppress("DEPRECATION")
-                audioManager.isSpeakerphoneOn = false
-                Log.w(TAG, "No communication devices, fallback to legacy earpiece mode")
+                Log.w(TAG, "No communication devices, using default route")
             }
         }
     }
