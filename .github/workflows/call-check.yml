@@ -102,9 +102,9 @@ jobs:
           echo no | "$tools/avdmanager" create avd -n call -k "$IMAGE" -d pixel_6
           echo "disk.dataPartition.size=8G" >> "$ANDROID_AVD_HOME/call.avd/config.ini"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          # API 37 이미지는 GLDirectMem이 꺼져 있으면 화면을 읽을 때 시스템이 종료된다. 에뮬레이터가 37에서는 켜 주지 않는다.
+          # API 37 이미지는 이 두 기능이 모두 켜져 있어야 화면을 읽을 수 있는데, 에뮬레이터가 켜 주지 않는다.
           nohup "$ANDROID_HOME/emulator/emulator" -avd call -no-window -no-audio -no-boot-anim -no-snapshot \
-            -gpu swiftshader_indirect -feature GLDirectMem -memory 4096 -cores 4 > emulator.log 2>&1 &
+            -gpu swiftshader_indirect -feature GLDirectMem,HasSharedSlotsHostMemoryAllocator -memory 4096 -cores 4 > emulator.log 2>&1 &
           timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
             'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
 
