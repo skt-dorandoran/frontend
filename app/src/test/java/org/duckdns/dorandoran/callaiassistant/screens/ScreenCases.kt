@@ -236,7 +236,7 @@ val screenCases = listOf(
             correctionViewModel.updateMySttMessage(RealtimeSttPayload(text = "목요일 두 시로 예약할게요"), true)
             waitForIdle()
             onNodeWithText("보정 시작").performScrollTo().performClick()
-            waitForText("보정하지 못해 받아쓴 글을 그대로 보여 드려요")
+            waitForText("보정하지 못해") // 큰 글자에서는 뒤에 줄바꿈이 들어간다.
             onNodeWithText("목요일 두 시로 예약할게요").assertExists()
             onNodeWithText("보내기").assertIsEnabled()
         }
