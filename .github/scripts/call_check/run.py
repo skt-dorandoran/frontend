@@ -280,8 +280,10 @@ async def check_wake(peer, sdk):
     if sdk < 34:
         return
     await run(sh, f"appops set {PKG} USE_FULL_SCREEN_INTENT deny")
-    record("전체 화면 알림이 꺼졌을 때 화면 켜짐", {"seconds": await wake_rounds(peer, WAKE_REPEATS)})
-    record("전체 화면 알림이 꺼졌을 때 울리는 동안 화면 켜짐", await awake_while_ringing(peer))
+    seconds = await wake_rounds(peer, WAKE_REPEATS)
+    expect("전체 화면 알림이 꺼졌을 때 화면 켜짐", all(s is not None for s in seconds), {"seconds": seconds})
+    state = await awake_while_ringing(peer)
+    expect("전체 화면 알림이 꺼졌을 때 울리는 동안 화면 켜짐", state["awake"] == state["samples"], state)
     await run(sh, f"appops set {PKG} USE_FULL_SCREEN_INTENT allow")
 
 
