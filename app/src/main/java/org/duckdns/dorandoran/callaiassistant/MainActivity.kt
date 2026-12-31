@@ -4,6 +4,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.FlowRow
 import android.Manifest
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
@@ -78,6 +79,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -128,7 +131,7 @@ class MainActivity : ComponentActivity() {
         private const val INTERNAL_ENTRY_CLASS =
             "org.duckdns.dorandoran.callaiassistant.InternalEntryActivity"
 
-        /** 자동 발신, 수신 전화 표시처럼 앱 내부에서만 허용하는 요청에 쓰는 인텐트. */
+        /** 자동 발신처럼 앱 내부에서만 허용하는 요청에 쓰는 인텐트. */
         fun internalIntent(context: Context): Intent =
             Intent().setClassName(context, INTERNAL_ENTRY_CLASS)
 
@@ -185,6 +188,8 @@ class MainActivity : ComponentActivity() {
     private var showMissingPermissionsWarning by mutableStateOf(false)
     private var onboardingPermissionPending by mutableStateOf(false)
     private var callUiActive: Boolean = false
+    private var callStarting: Boolean = false
+    private var incomingCallRinging: Boolean = false
     private var proximityScreenOffEnabled: Boolean = false
     private var proximityWakeLock: PowerManager.WakeLock? = null
     private var proximitySensorManager: SensorManager? = null
@@ -230,9 +235,12 @@ class MainActivity : ComponentActivity() {
             isInternal(intent) &&
             intent.getBooleanExtra(EXTRA_AUTO_CALL, false)
 
-        // 화면이 다시 만들어질 때는 이전 수신 인텐트를 다시 처리하지 않는다.
-        if (savedInstanceState == null) {
-            handleIncomingCallIntent(intent)
+        // 화면이 가려져 있으면 Compose가 갱신되지 않으므로 수신 상태는 여기서 직접 받는다.
+        lifecycleScope.launch {
+            (application as CallApp).callSignalingManager.incomingCall.collect {
+                incomingCallRinging = it != null
+                updateLockScreenVisibility()
+            }
         }
 
         setContent {
@@ -362,8 +370,6 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        android.util.Log.d("MainActivity", "onNewIntent: action=${intent.action}")
-        handleIncomingCallIntent(intent)
     }
 
     override fun onResume() {
@@ -459,22 +465,6 @@ class MainActivity : ComponentActivity() {
         startForegroundService(Intent(this, CallListeningService::class.java))
     }
 
-    private fun handleIncomingCallIntent(intent: Intent?) {
-        if (intent?.action == CallListeningService.ACTION_INCOMING_CALL && isInternal(intent)) {
-            val callId = intent.getStringExtra(CallListeningService.EXTRA_CALL_ID) ?: return
-            val roomId = intent.getStringExtra(CallListeningService.EXTRA_ROOM_ID)
-                ?: org.duckdns.dorandoran.callaiassistant.webrtc.WEBRTC_ROOM_ID
-            val callerNumber = intent.getStringExtra(CallListeningService.EXTRA_CALLER_NUMBER).orEmpty()
-            (application as? CallApp)?.callSignalingManager?.setIncomingFromIntent(
-                org.duckdns.dorandoran.callaiassistant.webrtc.CallSignalingManager.IncomingCallInfo(
-                    callId,
-                    roomId,
-                    callerNumber
-                )
-            )
-        }
-    }
-
     private fun initializeMyPhoneNumberDefault() {
         if (!canReadDevicePhoneNumber(this)) {
             return
@@ -486,9 +476,25 @@ class MainActivity : ComponentActivity() {
         if (callUiActive == active) return
         callUiActive = active
         if (!active) {
+            callStarting = false
             proximityScreenOffEnabled = false
         }
         refreshProximityControl()
+        updateLockScreenVisibility()
+    }
+
+    /** 전화를 걸거나 받은 뒤 통화 화면이 나올 때까지 잠금 화면에 가려지지 않게 한다. */
+    fun setCallStarting(starting: Boolean) {
+        callStarting = starting
+        updateLockScreenVisibility()
+    }
+
+    /** 수신과 통화 화면만 잠금 화면 위에 보이고, 그동안에는 최근 앱 목록에 내용을 남기지 않는다. */
+    private fun updateLockScreenVisibility() {
+        val inCall = incomingCallRinging || callStarting || callUiActive
+        setShowWhenLocked(inCall)
+        setTurnScreenOn(inCall)
+        setRecentsScreenshotEnabled(!inCall)
     }
 
     fun setProximityScreenOffEnabled(enabled: Boolean) {
@@ -764,6 +770,7 @@ private fun PhoneAppContent(
     fun startOutgoingCall(number: String) {
         persistLastCalledNumber(number)
         webrtcPhoneNumber = number.ifBlank { "상대방" }
+        activity.setCallStarting(true)
         coroutineScope.launch {
             if (!callSignalingManager.isListening.value) {
                 callSignalingManager.startListening()
@@ -771,6 +778,7 @@ private fun PhoneAppContent(
                     callSignalingManager.isListening.first { it }
                 }
                 if (ready != true) {
+                    activity.setCallStarting(false)
                     callSignalingManager.clearCallerMode()
                     bannerMessage = "통화 연결을 준비 중입니다"
                     bannerLocked = true
@@ -781,6 +789,7 @@ private fun PhoneAppContent(
             callSignalingManager.markAsCaller()
             val callId = callSignalingManager.initiateCall(callerNumber, number)
             if (callId.isBlank()) {
+                activity.setCallStarting(false)
                 callSignalingManager.clearCallerMode()
                 bannerMessage = "통화 연결을 준비 중입니다"
                 bannerLocked = true
@@ -909,8 +918,10 @@ private fun PhoneAppContent(
                 activity.startService(Intent(activity, CallListeningService::class.java).apply {
                     action = CallListeningService.ACTION_CALL_HANDLED
                 })
+                activity.setCallStarting(true)
                 coroutineScope.launch {
                     if (!callSignalingManager.acceptCall(info.callId)) {
+                        activity.setCallStarting(false)
                         val ended = callSignalingManager.isCallEnded(info.callId)
                         callSignalingManager.dismissIncoming(info.callId)
                         bannerMessage = if (ended) "상대방이 전화를 끊었습니다" else "전화를 연결하지 못했습니다"
@@ -943,6 +954,19 @@ private fun PhoneAppContent(
         WindowInsetsControllerCompat(activity.window, activity.window.decorView).show(WindowInsetsCompat.Type.navigationBars())
         WindowCompat.setDecorFitsSystemWindows(activity.window, true)
         onDispose { }
+    }
+    // 잠긴 채로 통화가 끝나면 화면이 가려지기 전까지 키패드와 통화 기록이 보이지 않게 한다.
+    val keyguardManager = remember { activity.getSystemService(KeyguardManager::class.java) }
+    var hiddenByLock by remember { mutableStateOf(keyguardManager.isKeyguardLocked) }
+    if (hiddenByLock) {
+        LaunchedEffect(Unit) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (keyguardManager.isKeyguardLocked) delay(100)
+                hiddenByLock = false
+            }
+        }
+        Box(modifier = Modifier.fillMaxSize().background(LocalAppColors.current.background))
+        return
     }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
