@@ -2,12 +2,14 @@ package org.duckdns.dorandoran.callaiassistant.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -66,6 +68,15 @@ private val LightColorScheme = lightColorScheme(
     outline = LightOutline
 )
 
+/** 강조색은 라이트와 같은 방식으로 두고, 배경과 본문 색만 [DarkAppColors]에 맞춘다. */
+private fun ColorScheme.withAppNeutrals() = copy(
+    background = DarkAppColors.background,
+    onBackground = DarkAppColors.textStrong,
+    surface = DarkAppColors.background,
+    onSurface = DarkAppColors.textStrong,
+    onSurfaceVariant = DarkAppColors.textGuide
+)
+
 @Composable
 fun CallaiassistantTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
@@ -75,9 +86,9 @@ fun CallaiassistantTheme(
     val colorScheme = when {
         dynamicColor -> {
             val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            if (darkTheme) dynamicDarkColorScheme(context).withAppNeutrals() else dynamicLightColorScheme(context)
         }
-        darkTheme -> DarkColorScheme
+        darkTheme -> DarkColorScheme.withAppNeutrals()
         else -> LightColorScheme
     }
 
@@ -94,9 +105,11 @@ fun CallaiassistantTheme(
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    CompositionLocalProvider(LocalAppColors provides if (darkTheme) DarkAppColors else LightAppColors) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
 }

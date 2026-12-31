@@ -20,8 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.offset
@@ -73,7 +74,7 @@ private fun OneClickReplyContent(onBack: () -> Unit) {
 
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = Color.White
+        color = LocalAppColors.current.background
     ) {
         Box(
             modifier = Modifier
@@ -102,7 +103,7 @@ private fun OneClickReplyContent(onBack: () -> Unit) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                             contentDescription = "뒤로가기",
-                            tint = Color.Black
+                            tint = LocalAppColors.current.textStrong
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
