@@ -654,6 +654,7 @@ fun WebRtcInCallScreen(
     // 안내와 자막이 함께 들어가지 않으면 자막을 남기고 안내를 줄인다. 조금 모자라면 여백만, 많이 모자라면 한 줄로 접는다.
     var captionArea by remember { mutableStateOf(IntSize.Zero) }
     var captionHeight by remember { mutableStateOf(0) }
+    var secondaryNumberHeight by remember { mutableStateOf(0) }
     var noticeHeight by remember(aiNotice, captionArea.width, textScale) { mutableStateOf(0) }
     val noticeLayoutDensity = LocalDensity.current
     val noticeOverflow = with(noticeLayoutDensity) {
@@ -752,12 +753,20 @@ fun WebRtcInCallScreen(
 
                 val headerNotice = aiNotice.takeIf { isNoticeInHeader }
                 if (headerNotice != null) {
-                    FoldableAiNotice(
-                        notice = headerNotice,
-                        textScale = textScale,
-                        isOpened = false,
-                        onOpenedChange = { viewModel.isNoticeOpened = it }
-                    )
+                    // 번호 줄과 높이가 달라지면 자막 자리가 바뀌어 접힘과 펼침이 되풀이된다. 아래는 자막 칸이라 누르는 영역은 위로 넓힌다.
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(with(LocalDensity.current) { secondaryNumberHeight.toDp() }),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        FoldableAiNotice(
+                            notice = headerNotice,
+                            textScale = textScale,
+                            isOpened = false,
+                            onOpenedChange = { viewModel.isNoticeOpened = it },
+                            modifier = Modifier.wrapContentHeight(unbounded = true),
+                            touchesUpward = true
+                        )
+                    }
                 } else {
                     Text(
                         text = formatPhoneNumber(phoneNumber),
@@ -766,7 +775,7 @@ fun WebRtcInCallScreen(
                         ),
                         color = secondaryTextColor,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().onSizeChanged { secondaryNumberHeight = it.height }
                     )
                 }
 
@@ -791,11 +800,11 @@ fun WebRtcInCallScreen(
                                 )
                             } else {
                                 val captionScroll = rememberScrollState()
-                                LaunchedEffect(lastRemoteTypedMessageText, captionScroll.maxValue) {
-                                    captionScroll.scrollTo(captionScroll.maxValue)
-                                }
-                                LaunchedEffect(viewModel.isNoticeOpened) {
-                                    if (viewModel.isNoticeOpened) captionScroll.scrollTo(0)
+                                // 안내를 펼치면 안내부터 보이고, 새 자막이 오면 다시 자막을 따라간다.
+                                val captionWhenOpened = remember(viewModel.isNoticeOpened) { lastRemoteTypedMessageText }
+                                val showsNoticeFirst = isNoticeFolded && viewModel.isNoticeOpened && captionWhenOpened == lastRemoteTypedMessageText
+                                LaunchedEffect(lastRemoteTypedMessageText, captionScroll.maxValue, showsNoticeFirst) {
+                                    captionScroll.scrollTo(if (showsNoticeFirst) 0 else captionScroll.maxValue)
                                 }
                                 Column(
                                     modifier = Modifier

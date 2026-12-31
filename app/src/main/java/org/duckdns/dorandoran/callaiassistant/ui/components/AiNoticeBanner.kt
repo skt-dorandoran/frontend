@@ -85,7 +85,8 @@ fun FoldableAiNotice(
     textScale: Float,
     isOpened: Boolean,
     onOpenedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    touchesUpward: Boolean = false
 ) {
     val color = LocalAppColors.current.textNotice
     val fontScale = LocalDensity.current.fontScale
@@ -113,6 +114,7 @@ fun FoldableAiNotice(
                     text = message,
                     style = style.copy(fontSize = 14.sp * textScale, lineHeight = 20.sp * textScale),
                     color = color,
+                    wrapsOnPhone = true,
                     modifier = Modifier.weight(1f)
                 )
             } else {
@@ -144,12 +146,12 @@ fun FoldableAiNotice(
         )
         }
     ) { (shown, touch), constraints ->
-        // 보이는 높이는 그대로 두고 누르는 영역만 아래로 48dp까지 넓힌다.
+        // 보이는 높이는 그대로 두고 누르는 영역만 아래나 위로 48dp까지 넓힌다.
         val row = shown.measure(constraints.copy(minHeight = 0))
         val target = touch.measure(Constraints.fixed(row.width, maxOf(row.height, touchHeight.roundToPx())))
         layout(row.width, row.height) {
             row.place(0, 0)
-            target.place(0, 0)
+            target.place(0, if (touchesUpward) row.height - target.height else 0)
         }
     }
 }

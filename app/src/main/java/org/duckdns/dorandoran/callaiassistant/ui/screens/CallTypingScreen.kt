@@ -555,7 +555,7 @@ fun CallTypingScreen(
                         modifier = Modifier
                             .then(
                                 if (viewModel.isNoticeOpened) {
-                                    Modifier.atMostRemaining { height -> height * 4 / 10 }.verticalScroll(rememberScrollState())
+                                    Modifier.atMostRemaining { height -> height * 6 / 10 }.verticalScroll(rememberScrollState())
                                 } else {
                                     Modifier
                                 }
@@ -877,7 +877,7 @@ private fun typingSpace(sideBySide: Boolean): TypingSpace {
             when {
                 visible < (if (sideBySide) 300.dp else 360.dp) -> TypingSpace.TINY
                 // 세로에서는 안내, 대화 두 줄, 추천 답변, 입력줄이 위아래로 쌓여 자리가 더 필요하다.
-                visible < (if (sideBySide) 400.dp else 530.dp) * (1f + 0.35f * (density.largeFontScale - 1f).coerceAtMost(1f)) -> TypingSpace.SHORT
+                visible < (if (sideBySide) 400.dp else 590.dp) * (1f + 0.35f * (density.largeFontScale - 1f).coerceAtMost(1f)) -> TypingSpace.SHORT
                 else -> TypingSpace.NORMAL
             }
         }
