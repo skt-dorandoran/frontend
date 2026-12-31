@@ -60,9 +60,16 @@ class LockScreenTest {
     fun tearDown() {
         onMain { signaling.rejectCall(call.callId) }
         shell("input keyevent KEYCODE_WAKEUP")
-        shell("locksettings clear --old $PIN")
         shell("wm dismiss-keyguard")
+        SystemClock.sleep(1_500)
+        if (isLocked()) {
+            shell("input text $PIN")
+            shell("input keyevent KEYCODE_ENTER")
+        }
+        val unlocked = waitFor { !isLocked() }
+        shell("locksettings clear --old $PIN")
         onMain { resumedActivities().forEach { it.finish() } }
+        assertTrue("시험 뒤 잠금이 풀리지 않음", unlocked)
     }
 
     @Test
