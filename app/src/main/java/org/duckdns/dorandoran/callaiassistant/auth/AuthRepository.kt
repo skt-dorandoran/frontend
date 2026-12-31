@@ -123,6 +123,11 @@ class AuthRepository(
         setCallNotice(notice)
     }
 
+    /** 끊겼던 자막 연결이 돌아오면 안내를 지운다. */
+    fun onCaptionConnected() = synchronized(stateLock) {
+        if (callNotice == AiNotice.CAPTION_UNAVAILABLE) setCallNotice(null)
+    }
+
     fun clearRateLimit() = synchronized(stateLock) {
         if (callNotice == AiNotice.RATE_LIMITED) setCallNotice(null)
     }

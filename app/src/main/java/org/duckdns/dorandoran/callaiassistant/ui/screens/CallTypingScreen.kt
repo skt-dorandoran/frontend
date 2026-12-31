@@ -74,6 +74,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.navigation.NavController
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.ui.components.AiNoticeBanner
+import org.duckdns.dorandoran.callaiassistant.ui.components.RECONNECTING_NOTICE
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.R
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
@@ -111,7 +112,8 @@ fun CallTypingScreen(
     navController: NavController,
     viewModel: CallViewModel,
     webRtcManager: WebRtcManager,
-    onEndCall: () -> Unit
+    onEndCall: () -> Unit,
+    isReconnecting: Boolean = webRtcManager.isReconnecting.collectAsState().value
 ) {
     val callInfo by viewModel.callInfo.collectAsState()
     val messages by viewModel.messages.collectAsState()
@@ -430,9 +432,9 @@ fun CallTypingScreen(
                     }
                 ),
             notice = {
-            aiNotice?.let {
+            (if (isReconnecting) RECONNECTING_NOTICE else aiNotice?.message)?.let {
                 AiNoticeBanner(
-                    notice = it,
+                    message = it,
                     textScale = textScale,
                     modifier = Modifier
                         .atMostRemaining { height -> height * 6 / 10 }

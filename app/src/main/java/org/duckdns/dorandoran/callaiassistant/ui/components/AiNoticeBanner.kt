@@ -18,15 +18,17 @@ import androidx.compose.ui.unit.dp
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalTabletLayout
 import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
-import org.duckdns.dorandoran.callaiassistant.auth.AiNotice
 
-/** 통화 중 자막이나 AI 기능을 쓸 수 없는 이유를 보여 준다. */
+/** 연결이 끊겨 다시 잇는 동안의 안내. */
+const val RECONNECTING_NOTICE = "연결이 끊겨 다시 연결하고 있어요. 지금은 소리가 전달되지 않아요."
+
+/** 통화 중 연결이 끊겼거나 자막, AI 기능을 쓸 수 없는 이유를 보여 준다. */
 @Composable
-fun AiNoticeBanner(notice: AiNotice, textScale: Float, modifier: Modifier = Modifier) {
+fun AiNoticeBanner(message: String, textScale: Float, modifier: Modifier = Modifier) {
     // 태블릿에서는 글이 안쪽 요소에 있어 묶어야 화면 낭독기가 바뀐 안내를 읽는다.
     val isTablet = LocalTabletLayout.current != TabletLayout.NONE
     WordWrapText(
-        text = notice.message,
+        text = message,
         style = LocalTextStyle.current.copy(
             fontSize = 14.sp * textScale,
             lineHeight = 20.sp * textScale,

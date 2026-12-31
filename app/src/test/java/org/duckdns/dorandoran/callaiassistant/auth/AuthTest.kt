@@ -302,6 +302,41 @@ class AuthTest {
     }
 
     @Test
+    fun webSocket_reconnectsAfterServerFailureAndClearsNotice() {
+        val opened = CountDownLatch(1)
+        backend.enqueue(MockResponse().setResponseCode(503))
+        backend.enqueue(MockResponse().withWebSocketUpgrade(object : okhttp3.WebSocketListener() {
+            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) = opened.countDown()
+        }))
+        val auth = registered()
+        val failed = CountDownLatch(1)
+        val ws = RealtimeTranscribeWsClient(
+            tag = "test",
+            onError = { failed.countDown() },
+            baseUrl = url(backend).replace("http:", "ws:"),
+            client = client(auth),
+            auth = auth
+        )
+        ws.connect()
+        assertTrue(failed.await(5, TimeUnit.SECONDS))
+        assertEquals(AiNotice.CAPTION_UNAVAILABLE, auth.notice.value)
+        assertTrue(opened.await(5, TimeUnit.SECONDS))
+        val deadline = System.currentTimeMillis() + 3_000
+        while (auth.notice.value != null && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        assertNull(auth.notice.value)
+        ws.disconnect()
+    }
+
+    @Test
+    fun webSocket_doesNotReconnectAfterDisconnect() {
+        backend.enqueue(MockResponse().setResponseCode(503))
+        val auth = registered()
+        connectWebSocket(auth)
+        Thread.sleep(1_500)
+        assertEquals(1, backend.requestCount)
+    }
+
+    @Test
     fun webSocket403WithInvalidToken_asksForCodeWithoutReconnect() {
         dispatch({ MockResponse().setResponseCode(403) }, { MockResponse().setResponseCode(401) })
         val auth = registered()

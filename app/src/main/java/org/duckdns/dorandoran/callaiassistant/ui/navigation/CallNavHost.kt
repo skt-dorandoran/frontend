@@ -2,7 +2,6 @@ package org.duckdns.dorandoran.callaiassistant.ui.navigation
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
@@ -65,10 +64,8 @@ fun CallNavHost(
         }
     }
     
-    val isReconnecting by webRtcManager.isReconnecting.collectAsState()
-
     // connectionState에 따라 callTime 설정
-    val callTimeString = if (isReconnecting) "연결 중..." else when (connectionState) {
+    val callTimeString = when (connectionState) {
         WebRtcConnectionState.CONNECTED -> "연결 중..."
         WebRtcConnectionState.IN_CALL -> {
             // 통화 중일 때만 시간 표시  

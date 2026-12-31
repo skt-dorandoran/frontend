@@ -142,6 +142,7 @@ private fun InCall(
     state: WebRtcConnectionState,
     long: Boolean = false,
     number: String = NUMBER,
+    isReconnecting: Boolean = false,
     extra: CallViewModel.() -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -152,18 +153,20 @@ private fun InCall(
         webRtcManager = androidx.compose.runtime.remember { WebRtcManager(context.applicationContext) },
         onEndCall = {},
         enableIntroPromptPlayback = false,
-        viewModel = androidx.compose.runtime.remember { callViewModel(long, extra) }
+        viewModel = androidx.compose.runtime.remember { callViewModel(long, extra) },
+        isReconnecting = isReconnecting
     )
 }
 
 @Composable
-private fun Typing(extra: CallViewModel.() -> Unit = {}) {
+private fun Typing(isReconnecting: Boolean = false, extra: CallViewModel.() -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     CallTypingScreen(
         navController = rememberNavController(),
         viewModel = androidx.compose.runtime.remember { callViewModel(false, extra) },
         webRtcManager = androidx.compose.runtime.remember { WebRtcManager(context.applicationContext) },
-        onEndCall = {}
+        onEndCall = {},
+        isReconnecting = isReconnecting
     )
 }
 
@@ -207,6 +210,12 @@ val screenCases = listOf(
         act = { onNode(hasText("AI 보정") or hasText("AI\n보정")).performClick() }
     ),
     ScreenCase("typing", hidesNavigationBar = true, prepare = saveReplies, content = { Typing() }),
+    ScreenCase("call-reconnecting", hidesNavigationBar = true, content = {
+        InCall(WebRtcConnectionState.IN_CALL, isReconnecting = true)
+    }),
+    ScreenCase("typing-reconnecting", hidesNavigationBar = true, prepare = saveReplies, content = {
+        Typing(isReconnecting = true)
+    }),
     ScreenCase("telecom-ringing", hidesNavigationBar = true, content = {
         InCallScreen(NUMBER, "행복 병원", CallState.RINGING, 0, onAnswerCall = {}, onEndCall = {})
     }),

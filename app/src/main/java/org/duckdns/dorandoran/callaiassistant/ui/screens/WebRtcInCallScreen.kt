@@ -115,6 +115,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.ui.components.AiNoticeBanner
+import org.duckdns.dorandoran.callaiassistant.ui.components.RECONNECTING_NOTICE
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
 import org.duckdns.dorandoran.callaiassistant.tts.TtsManager
@@ -216,7 +217,8 @@ fun WebRtcInCallScreen(
     enableIntroPromptPlayback: Boolean = true,
     navController: NavController? = null,
     modifier: Modifier = Modifier,
-    viewModel: CallViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+    viewModel: CallViewModel = androidx.lifecycle.viewmodel.compose.viewModel(),
+    isReconnecting: Boolean = webRtcManager.isReconnecting.collectAsState().value
 ) {
     val hasPlayedIntroPrompt by viewModel.introPromptPlayed.collectAsState()
     var selectedMode by remember { mutableStateOf(CallMode.DIRECT) }
@@ -232,7 +234,6 @@ fun WebRtcInCallScreen(
     val textModeLastMyBubble by viewModel.textModeLastMyBubble.collectAsState()
     val textModeLastRemoteBubble by viewModel.textModeLastRemoteBubble.collectAsState()
     val remoteAudioLevel by webRtcManager.remoteAudioLevel.collectAsState()
-    val isReconnecting by webRtcManager.isReconnecting.collectAsState()
     val aiCorrectionDraftText by viewModel.aiCorrectionDraftText.collectAsState()
     val isAiCorrectionProcessing by viewModel.isAiCorrectionProcessing.collectAsState()
     val aiSuggestionTop1 by viewModel.aiSuggestionTop1.collectAsState()
@@ -259,6 +260,7 @@ fun WebRtcInCallScreen(
     var hasAppliedInitialSpeakerphoneOff by remember { mutableStateOf(false) }
     // 음성 클론 TTS 분기용 상태
     val aiNotice by ApiClient.auth.notice.collectAsState()
+    val notice = if (isReconnecting) RECONNECTING_NOTICE else aiNotice?.message
     val voiceId = remember { org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore.getVoiceId(context) }
     val isVoiceCloneEnabled = remember { org.duckdns.dorandoran.callaiassistant.SettingsStore.isVoiceCloneEnabled(context) }
     val introPromptEnabled = SettingsStore.isCallIntroPromptEnabled(context)
@@ -771,8 +773,8 @@ fun WebRtcInCallScreen(
                                         .verticalScroll(captionScroll),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    aiNotice?.let {
-                                        AiNoticeBanner(notice = it, textScale = textScale)
+                                    notice?.let {
+                                        AiNoticeBanner(message = it, textScale = textScale)
                                         if (tablet != TabletLayout.NONE) Spacer(modifier = Modifier.height(16.dp))
                                     }
                                     // 한 줄일 때의 줄 높이로는 여러 줄 자막의 글자가 서로 붙는다.
