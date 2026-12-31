@@ -174,19 +174,6 @@ class CallListeningService : Service() {
             .setImportant(true)
             .build()
 
-        val contentIntent = MainActivity.internalIntent(this).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            action = ACTION_INCOMING_CALL
-            putExtra(EXTRA_CALL_ID, callId)
-            putExtra(EXTRA_ROOM_ID, roomId)
-            putExtra(EXTRA_CALLER_NUMBER, callerNumber)
-        }
-        
-        val contentPendingIntent = PendingIntent.getActivity(
-            this, 1, contentIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        
         val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         val notification = NotificationCompat.Builder(this, CHANNEL_ID_INCOMING)
             .setContentTitle("전화가 왔어요")
@@ -196,7 +183,7 @@ class CallListeningService : Service() {
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setFullScreenIntent(fullScreenPendingIntent, true)
-            .setContentIntent(contentPendingIntent)
+            .setContentIntent(fullScreenPendingIntent)
             .setAutoCancel(false)
             .setTimeoutAfter(60000)
             .setSound(android.provider.Settings.System.DEFAULT_RINGTONE_URI)
