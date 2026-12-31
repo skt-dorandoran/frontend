@@ -770,11 +770,14 @@ fun WebRtcInCallScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     aiNotice?.let { AiNoticeBanner(notice = it, textScale = textScale) }
+                                    // 한 줄일 때의 줄 높이로는 여러 줄 자막의 글자가 서로 붙는다.
+                                    var isCaptionWrapped by remember { mutableStateOf(false) }
                                     Text(
                                         text = lastRemoteTypedMessageText,
+                                        onTextLayout = { isCaptionWrapped = it.lineCount > 1 },
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontSize = (MaterialTheme.typography.bodyMedium.fontSize.value * textScale * 1.4f).sp,
-                                            lineHeight = captionLineHeight(textScale)
+                                            lineHeight = captionLineHeight(textScale) * (if (isCaptionWrapped) 1.3f else 1f)
                                         ),
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onBackground,
