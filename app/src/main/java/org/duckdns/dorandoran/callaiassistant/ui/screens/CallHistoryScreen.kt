@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.R
 import org.duckdns.dorandoran.callaiassistant.data.CallLogItem
 import org.duckdns.dorandoran.callaiassistant.data.CallLogRepository
@@ -141,7 +142,7 @@ fun CallHistoryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(47.dp)
-                    .background(color = Color(0xFFF4F5F8), shape = RoundedCornerShape(size = 23.dp))
+                    .background(color = LocalAppColors.current.tabTrack, shape = RoundedCornerShape(size = 23.dp))
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -157,7 +158,7 @@ fun CallHistoryScreen(
                             ambientColor = Color(0x33959DA5),
                             shape = RoundedCornerShape(size = 23.dp)
                         )
-                        .background(color = Color(0xFFFFFFFF), shape = RoundedCornerShape(size = 23.dp)),
+                        .background(color = LocalAppColors.current.tabSelected, shape = RoundedCornerShape(size = 23.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -166,7 +167,7 @@ fun CallHistoryScreen(
                             fontSize = 15.sp,
                             fontFamily = pretendardFont,
                             fontWeight = FontWeight(500),
-                            color = Color(0xFF1D1D1F),
+                            color = LocalAppColors.current.textTitle,
                             textAlign = TextAlign.Center,
                         )
                     )
@@ -187,7 +188,7 @@ fun CallHistoryScreen(
                             fontSize = 15.sp,
                             fontFamily = pretendardFont,
                             fontWeight = FontWeight(500),
-                            color = Color(0xFF73777F),
+                            color = LocalAppColors.current.textMuted,
                             textAlign = TextAlign.Center,
                         )
                     )

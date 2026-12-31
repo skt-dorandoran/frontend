@@ -1,5 +1,8 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.FlowRow
 import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
@@ -88,6 +91,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.auth.AuthState
 import org.duckdns.dorandoran.callaiassistant.ui.screens.AccessCodeScreen
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
@@ -942,7 +946,7 @@ private fun PhoneAppContent(
     }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = Color.White
+        containerColor = LocalAppColors.current.background
     ) { innerPadding ->
         when (selectedTab) {
             0 -> Box(
@@ -1302,7 +1306,9 @@ private fun MissingPermissionsWarningScreen(
         ) {
             Card {
                 Column(
-                    modifier = Modifier.padding(24.dp),
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
@@ -1319,7 +1325,7 @@ private fun MissingPermissionsWarningScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(16.dp))
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)
                     ) {
@@ -1350,7 +1356,9 @@ private fun DefaultDialerRequestScreen(
     ) {
         androidx.compose.material3.Card {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -1410,7 +1418,7 @@ fun OnboardingIntroScreen(onStart: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White),
+            .background(LocalAppColors.current.background),
         contentAlignment = Alignment.Center
     ) {
         // 중앙 로고 컨테이너
@@ -1420,8 +1428,8 @@ fun OnboardingIntroScreen(onStart: () -> Unit) {
                 .background(
                     brush = Brush.linearGradient(
                         colorStops = arrayOf(
-                            0.0f to Color(0xFFA962FF),
-                            0.85f to Color(0xFF5DEECB)
+                            0.0f to LocalAppColors.current.brandStart,
+                            0.85f to LocalAppColors.current.brandEnd
                         ),
                         start = androidx.compose.ui.geometry.Offset(0f, Float.POSITIVE_INFINITY),
                         end = androidx.compose.ui.geometry.Offset(Float.POSITIVE_INFINITY, 0f)

@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -75,6 +76,7 @@ private fun TermsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
             ) {
                 Text(
                     text = "1. 처리 목적\n- 통화 음성을 텍스트로 변환하여 화면에 표시\n- 통화 요약 및 맥락 제공 기능 지원\n\n2. 처리 항목\n- 통화 음성 데이터(수신/발신 음성)\n- 변환된 텍스트 및 통화 시간 정보\n\n3. 처리 방식\n- 실시간 또는 통화 후 자동 변환\n- 서비스 품질 향상을 위한 비식별 통계 생성\n\n4. 보관 및 삭제\n- 변환 결과는 이용자가 확인할 수 있도록 일정 기간 보관될 수 있습니다.\n- 이용자가 삭제를 요청하면 즉시 또는 합리적인 기간 내 삭제합니다.\n\n5. 동의 거부 권리\n- 본 동의를 거부할 수 있으나, 통화 텍스트 변환 기능은 제공되지 않습니다.",

@@ -118,6 +118,12 @@ android {
     }
     testOptions {
         unitTests.isReturnDefaultValues = true
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.maxHeapSize = "3g"
+            it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
+            it.systemProperty("roborazzi.test.record", "true")
+        }
     }
 }
 
@@ -139,6 +145,11 @@ dependencies {
     testImplementation(libs.mockwebserver)
     // 단위 테스트의 android.jar에는 org.json 구현이 없다.
     testImplementation(libs.json)
+    // 화면 크기, 글자 크기, 다크모드 조합을 JVM에서 그려 본다.
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

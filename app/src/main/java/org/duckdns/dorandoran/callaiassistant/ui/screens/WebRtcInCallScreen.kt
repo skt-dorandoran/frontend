@@ -1,5 +1,19 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.platform.LocalConfiguration
+import org.duckdns.dorandoran.callaiassistant.ui.components.upwardPx
+import org.duckdns.dorandoran.callaiassistant.ui.components.pullUp
+import org.duckdns.dorandoran.callaiassistant.ui.components.fractionHeight
+import org.duckdns.dorandoran.callaiassistant.ui.components.keyTextSize
+import org.duckdns.dorandoran.callaiassistant.ui.components.keypadFit
+import org.duckdns.dorandoran.callaiassistant.ui.components.KeypadFit
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.animation.core.LinearEasing
@@ -16,7 +30,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,6 +103,7 @@ import androidx.navigation.NavController
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.ui.components.AiNoticeBanner
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
@@ -147,11 +161,11 @@ public fun MyMessageBubble(
                 }
             )
             .clip(bubbleShape)
-            .background(Color(0xFFEEF5FF))
+            .background(LocalAppColors.current.bubbleMine)
     ) {
         Text(
             text = message.text,
-            color = Color(0xFF111111),
+            color = LocalAppColors.current.textBubble,
             fontSize = (16 * textScale).sp,
             fontWeight = textFontWeight,
             modifier = Modifier.padding(12.dp)
@@ -166,7 +180,7 @@ public fun RemoteMessageBubble(
     textFontWeight: FontWeight = FontWeight.Normal
 ) {
     androidx.compose.material3.Surface(
-        color = Color(0xFFFFFFFF),
+        color = LocalAppColors.current.bubbleRemote,
         shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
         modifier = Modifier
             .padding(horizontal = 8.dp, vertical = 2.dp)
@@ -180,7 +194,7 @@ public fun RemoteMessageBubble(
     ) {
         Text(
             text = message.text,
-            color = androidx.compose.ui.graphics.Color.Black,
+            color = LocalAppColors.current.textStrong,
             fontSize = (16 * textScale).sp,
             fontWeight = textFontWeight,
             modifier = Modifier.padding(12.dp)
@@ -282,12 +296,12 @@ fun WebRtcInCallScreen(
     val settingPhoneNumber = remember {
         SettingsStore.getMyPhoneNumber(context).ifBlank { SettingsStore.DEFAULT_MY_PHONE_NUMBER }
     }
-    val isDark = isSystemInDarkTheme()
-    val backgroundColor = if (isDark) Color(0xFF0E0F13) else Color(0xFFF8FBFF)
-    val cardColor = if (isDark) Color(0xFF1B1D24) else Color(0xFFFFFFFF)
-    val secondaryTextColor = if (isDark) Color(0xFFA5A8B0) else Color(0xFF7B8089)
-    val primaryBlue = Color(0xFF3395FF)
-    val controlIconColor = if (isDark) Color(0xFFE8EAF0) else Color(0xFF5D5E62)
+    val colors = LocalAppColors.current
+    val backgroundColor = colors.callBackground
+    val cardColor = colors.panel
+    val secondaryTextColor = colors.textCallInfo
+    val primaryBlue = colors.accentCall
+    val controlIconColor = colors.iconControl
     val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_DTMF, 80) }
 
     DisposableEffect(webRtcManager) {
@@ -642,9 +656,20 @@ fun WebRtcInCallScreen(
                 .statusBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // 분할 화면처럼 아주 낮으면 아래 버튼이 먼저 보이도록 머리말을 줄여 스크롤한다.
+            val screenHeight = LocalConfiguration.current.screenHeightDp.dp
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .then(
+                        if (screenHeight < 480.dp) {
+                            Modifier
+                                .heightIn(max = screenHeight * 0.25f)
+                                .verticalScroll(rememberScrollState())
+                        } else {
+                            Modifier
+                        }
+                    )
                     .padding(horizontal = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -677,8 +702,16 @@ fun WebRtcInCallScreen(
                         modifier = Modifier.size(width = 20.dp, height = 18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
+                    // 전화번호는 줄이 나뉘지 않게 하고, 좁으면 글자를 줄인다.
+                    val isNumber = displayNumber.none { it.isLetter() }
                     Text(
                         text = displayNumber,
+                        maxLines = if (isNumber) 1 else Int.MAX_VALUE,
+                        autoSize = if (isNumber) {
+                            TextAutoSize.StepBased(minFontSize = 15.sp, maxFontSize = 30.sp * textScale)
+                        } else {
+                            null
+                        },
                         style = MaterialTheme.typography.headlineLarge.copy(
                             fontSize = 30.sp * textScale,
                             fontWeight = FontWeight.SemiBold
@@ -719,18 +752,23 @@ fun WebRtcInCallScreen(
                                     textScale = textScale
                                 )
                             } else {
+                                val captionScroll = rememberScrollState()
+                                LaunchedEffect(lastRemoteTypedMessageText, captionScroll.maxValue) {
+                                    captionScroll.scrollTo(captionScroll.maxValue)
+                                }
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .wrapContentHeight()
-                                        .verticalScroll(rememberScrollState()),
+                                        .verticalScroll(captionScroll),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     aiNotice?.let { AiNoticeBanner(notice = it, textScale = textScale) }
                                     Text(
                                         text = lastRemoteTypedMessageText,
                                         style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = (MaterialTheme.typography.bodyMedium.fontSize.value * textScale * 1.4f).sp
+                                            fontSize = (MaterialTheme.typography.bodyMedium.fontSize.value * textScale * 1.4f).sp,
+                                            lineHeight = captionLineHeight(textScale)
                                         ),
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onBackground,
@@ -742,7 +780,7 @@ fun WebRtcInCallScreen(
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(999.dp))
-                                                .background(Color(0xFFEFF2FF))
+                                                .background(colors.modeHint)
                                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                                         ) {
                                             Row(
@@ -761,7 +799,7 @@ fun WebRtcInCallScreen(
                                                         fontSize = 12.sp * textScale,
                                                         fontWeight = FontWeight.Medium
                                                     ),
-                                                    color = Color(0xFF73777F),
+                                                    color = colors.textMuted,
                                                     textAlign = TextAlign.Center
                                                 )
                                             }
@@ -779,14 +817,33 @@ fun WebRtcInCallScreen(
                 }
             }
 
+            val density = LocalDensity.current
+            // 스피커, 종료, 키패드 버튼 줄과 판 안쪽 여백이 차지하는 높이
+            val controlsHeight = with(density) { maxOf(60.dp, 41.dp + 16.sp.toDp()) }
+            val panelInset = 44.dp + with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+            val showsCaption = isVoiceConversationMode && connectionState == WebRtcConnectionState.IN_CALL
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
                         if (callScreenState == CallScreenState.KEYPAD) {
-                            Modifier.fillMaxHeight(0.75f)
+                            Modifier.fractionHeight(
+                                fraction = 0.75f,
+                                minHeight = panelInset + controlsHeight + KeypadFit.Default.height + 12.dp,
+                                reserve = 8.dp
+                            )
                         } else {
-                            Modifier.fillMaxHeight(0.825f)
+                            // 자막은 화면이 낮아도 두 줄은 보이게 한다.
+                            Modifier.fractionHeight(
+                                fraction = 0.825f,
+                                minHeight = panelInset + controlsHeight + 27.dp +
+                                    with(density) { if (fontScale > 1f) maxOf(48.3.dp, 44.sp.toDp()) else 48.3.dp },
+                                reserve = if (showsCaption) {
+                                    with(density) { (captionLineHeight(textScale) * 2).toDp() }
+                                } else {
+                                    0.dp
+                                }
+                            )
                         }
                     )
                     .navigationBarsPadding()
@@ -807,447 +864,472 @@ fun WebRtcInCallScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        // 아래 버튼 줄은 위로 올려 그리므로 그만큼 비워 둔다.
+                        .padding(bottom = 8.dp)
                         .offset(y = 1.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (callScreenState == CallScreenState.MODE_SELECT) {
                         if (connectionState == WebRtcConnectionState.IN_CALL && isVoiceConversationMode) {
-                            if (isAiCorrectionMode && isDirectSpeakOverlayOpen) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End
-                                ) {
-                                    IconButton(
-                                        onClick = { closeSpeakOverlay(restoreDirectMode = true) }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Close,
-                                            contentDescription = "닫기",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-
+                            val isCorrectionOpen = isAiCorrectionMode && isDirectSpeakOverlayOpen
+                            // 높이가 모자라면 모드 버튼과 통화 버튼은 두고 이 부분만 스크롤한다.
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .pullUp(if (isCorrectionOpen) 0.dp else 12.dp)
+                            ) {
+                                val correctionBoxHeight = (maxHeight - 60.dp - with(density) { maxOf(48.dp, 20.sp.toDp() + 16.dp) })
+                                    .coerceIn(120.dp * density.fontScale.coerceIn(1f, 1.6f), 260.dp)
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(260.dp)
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(Color(0xFFFFFFFF))
-                                        .border(
-                                            width = 1.dp,
-                                            color = Color(0xFFEAEAEA),
-                                            shape = RoundedCornerShape(18.dp)
-                                        )
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                                    verticalArrangement = Arrangement.Top
+                                        .verticalScroll(rememberScrollState()),
+                                    horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    if (aiCorrectionDraftText.isNotBlank()) {
+                                    if (isCorrectionOpen) {
                                         Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.End
                                         ) {
-                                            Icon(
-                                                painter = painterResource(id = R.drawable.ic_lucide_mic),
-                                                contentDescription = "마이크",
-                                                tint = Color(0xFF5D5D5D),
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Text(
-                                                text = if (aiCorrectionOverlayState != AiCorrectionOverlayState.RECORDING) {
-                                                    "보정된 문장을 확인해주세요"
-                                                } else {
-                                                    "지금 이렇게 말하고 있어요"
-                                                },
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = Color(0xFF5D5D5D)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.height(14.dp))
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .weight(1f),
-                                        contentAlignment = if (aiCorrectionDraftText.isBlank()) {
-                                            Alignment.Center
-                                        } else {
-                                            Alignment.CenterStart
-                                        }
-                                    ) {
-                                        if (aiCorrectionDraftText.isBlank()) {
-                                            Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.Center
+                                            IconButton(
+                                                onClick = { closeSpeakOverlay(restoreDirectMode = true) }
                                             ) {
                                                 Icon(
-                                                    painter = painterResource(id = R.drawable.ic_lucide_mic),
-                                                    contentDescription = "마이크",
-                                                    tint = Color(0xFF7A7A7A),
-                                                    modifier = Modifier.size(24.dp)
-                                                )
-                                                Spacer(modifier = Modifier.height(8.dp))
-                                                Text(
-                                                    text = "말씀하시면\n여기에 표시됩니다",
-                                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                                        fontSize = MaterialTheme.typography.bodyLarge.fontSize * textScale * 1.15f,
-                                                        fontWeight = FontWeight.Medium
-                                                    ),
-                                                    color = Color(0xFF9A9A9A),
-                                                    textAlign = TextAlign.Center
+                                                    imageVector = Icons.Default.Close,
+                                                    contentDescription = "닫기",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
-                                        } else {
-                                            Text(
-                                                text = aiCorrectionDraftText,
-                                                style = MaterialTheme.typography.bodyLarge.copy(
-                                                    fontSize = MaterialTheme.typography.bodyLarge.fontSize * textScale * 1.4f,
-                                                    fontWeight = FontWeight.SemiBold
-                                                ),
-                                                color = MaterialTheme.colorScheme.onSurface
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(12.dp))
-
-                                when (aiCorrectionOverlayState) {
-                                    AiCorrectionOverlayState.RECORDING -> {
-                                        val startCorrectionEnabled =
-                                            aiCorrectionDraftText.isNotBlank() &&
-                                                    !isAiCorrectionProcessing &&
-                                                    !isAiCorrectionTranscribing
-                                        val startCorrectionButtonBrush = if (startCorrectionEnabled) {
-                                            Brush.horizontalGradient(
-                                                colors = listOf(
-                                                    Color(0xFF9A7BFF),
-                                                    Color(0xFF87B7FF),
-                                                    Color(0xFF6FE0C8)
-                                                )
-                                            )
-                                        } else {
-                                            val disabled = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-                                            Brush.horizontalGradient(colors = listOf(disabled, disabled))
                                         }
 
-                                        Button(
-                                            onClick = {
-                                                val rawText = aiCorrectionDraftText
-                                                if (rawText.isBlank() || isAiCorrectionProcessing || isAiCorrectionTranscribing) return@Button
-                                                viewModel.stopAiCorrectionRecording()
-                                                isAiCorrectionTranscribing = true
-                                                coroutineScope.launch {
-                                                    val probeText = try {
-                                                        val probeFile = aiCorrectionProbeWavFile
-                                                        if (probeFile != null && probeFile.exists()) {
-                                                            RemoteSttApi.recognize(probeFile).orEmpty()
-                                                        } else {
-                                                            ""
-                                                        }
-                                                    } catch (e: Exception) {
-                                                        Log.w("WebRtcInCallScreen", "Whisper transcribe failed: ${e.message}")
-                                                        ""
-                                                    } finally {
-                                                        clearAiCorrectionProbeWav()
-                                                    }
-                                                    val textForCorrection = probeText.trim().ifBlank { rawText.trim() }
-                                                    viewModel.requestAiCorrection(
-                                                        rawText = textForCorrection,
-                                                        phoneNumber = settingPhoneNumber
-                                                    ) { _ ->
-                                                        isAiCorrectionTranscribing = false
-                                                        aiCorrectionOverlayState = AiCorrectionOverlayState.READY_TO_SEND
-                                                    }
-                                                }
-                                            },
+                                        Column(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(startCorrectionButtonBrush),
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = Color.Transparent,
-                                                contentColor = Color.White,
-                                                disabledContainerColor = Color.Transparent,
-                                                disabledContentColor = Color.White
-                                            ),
-                                            enabled = startCorrectionEnabled
-                                        ) {
-                                            Text(
-                                                when {
-                                                    isAiCorrectionTranscribing -> "음성 분석 중..."
-                                                    isAiCorrectionProcessing -> "AI 보정 중..."
-                                                    else -> "보정 시작"
-                                                }
-                                            )
-                                        }
-                                    }
-                                    AiCorrectionOverlayState.READY_TO_SEND -> {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                        ) {
-                                            OutlinedButton(
-                                                onClick = {
-                                                    onLocalAudioTransmissionToggle(false)
-                                                    viewModel.clearAiCorrectionDraft()
-                                                    viewModel.startAiCorrectionRecording()
-                                                    isAiCorrectionTranscribing = false
-                                                    prepareAiCorrectionProbeWav()
-                                                    aiCorrectionOverlayState = AiCorrectionOverlayState.RECORDING
-                                                },
-                                                modifier = Modifier.weight(1f),
-                                                shape = RoundedCornerShape(12.dp)
-                                            ) {
-                                                Text("다시 말하기")
-                                            }
-                                            Button(
-                                                onClick = {
-                                                    val textToSend = aiCorrectionDraftText.trim()
-                                                    if (textToSend.isBlank() || isAiCorrectionSending) return@Button
-                                                    isAiCorrectionSending = true
-                                                    onLocalAudioTransmissionToggle(true)
-                                                    viewModel.sendMessage(
-                                                        textToSend,
-                                                        origin = org.duckdns.dorandoran.callaiassistant.ui.viewmodel.MessageOrigin.TEXT_MODE
-                                                    )
-                                                    speakTextWithTts(textToSend) {
-                                                        isAiCorrectionSending = false
-                                                        aiCorrectionOverlayState = AiCorrectionOverlayState.SENT
-                                                    }
-                                                },
-                                                modifier = Modifier.weight(1f),
-                                                shape = RoundedCornerShape(12.dp),
-                                                colors = ButtonDefaults.buttonColors(
-                                                    containerColor = primaryBlue,
-                                                    contentColor = Color.White
-                                                ),
-                                                enabled = aiCorrectionDraftText.isNotBlank() && !isAiCorrectionSending
-                                            ) {
-                                                Text(if (isAiCorrectionSending) "전송 중..." else "보내기")
-                                            }
-                                        }
-                                    }
-                                    AiCorrectionOverlayState.SENT -> {
-                                        OutlinedButton(
-                                            onClick = {
-                                                onLocalAudioTransmissionToggle(false)
-                                                viewModel.clearAiCorrectionDraft()
-                                                viewModel.startAiCorrectionRecording()
-                                                isAiCorrectionTranscribing = false
-                                                prepareAiCorrectionProbeWav()
-                                                aiCorrectionOverlayState = AiCorrectionOverlayState.RECORDING
-                                            },
-                                            modifier = Modifier.fillMaxWidth(),
-                                            shape = RoundedCornerShape(12.dp)
-                                        ) {
-                                            Text("다시 말하기")
-                                        }
-                                    }
-                                }
-                            } else {
-                                Column(
-                                    modifier = Modifier.offset(y = (-12).dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(start = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(id = R.drawable.ic_idea),
-                                                contentDescription = "AI 추천",
-                                                tint = Color.Unspecified,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Text(
-                                                text = "AI 추천 답변",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = Color(0xFF727272)
-                                            )
-                                        }
-                                        val refreshInfiniteTransition = rememberInfiniteTransition(label = "refresh_rotation")
-                                        val refreshRotationAngle by refreshInfiniteTransition.animateFloat(
-                                            initialValue = 0f,
-                                            targetValue = -360f,
-                                            animationSpec = infiniteRepeatable(
-                                                animation = tween(durationMillis = 800, easing = LinearEasing),
-                                                repeatMode = RepeatMode.Restart
-                                            ),
-                                            label = "refresh_angle"
-                                        )
-                                        IconButton(
-                                            enabled = !isRefreshingAiSuggestions,
-                                            onClick = {
-                                                viewModel.refreshAiSuggestions()
-                                            }
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(id = R.drawable.ic_redirect_refresh),
-                                                contentDescription = "추천 새로고침",
-                                                tint = secondaryTextColor,
-                                                modifier = Modifier.rotate(
-                                                    if (isRefreshingAiSuggestions) refreshRotationAngle else 0f
+                                                .height(correctionBoxHeight)
+                                                .clip(RoundedCornerShape(18.dp))
+                                                .background(colors.box)
+                                                .border(
+                                                    width = 1.dp,
+                                                    color = colors.boxBorder,
+                                                    shape = RoundedCornerShape(18.dp)
                                                 )
-                                            )
-                                        }
-                                    }
-
-                                    Spacer(modifier = Modifier.height(3.dp))
-
-                                    Column(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        val suggestionBorderBrush = Brush.horizontalGradient(
-                                            colors = listOf(
-                                                Color(0xFF8B79F6),
-                                                Color(0xFF7B8CF8),
-                                                Color(0xFF6BA3F8),
-                                                Color(0xFF67BCCF),
-                                                Color(0xFF7ADFD0)
-                                            )
-                                        )
-                                        currentSuggestions.forEach { suggestion ->
-                                            OutlinedButton(
-                                                onClick = {
-                                                    if (isRefreshingAiSuggestions || suggestion.isBlank()) return@OutlinedButton
-                                                    sendDirectSuggestionNow(suggestion)
-                                                },
+                                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                            verticalArrangement = Arrangement.Top
+                                        ) {
+                                            if (aiCorrectionDraftText.isNotBlank()) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(id = R.drawable.ic_lucide_mic),
+                                                        contentDescription = "마이크",
+                                                        tint = colors.textGuide,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Text(
+                                                        text = if (aiCorrectionOverlayState != AiCorrectionOverlayState.RECORDING) {
+                                                            "보정된 문장을 확인해주세요"
+                                                        } else {
+                                                            "지금 이렇게 말하고 있어요"
+                                                        },
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = colors.textGuide
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.height(14.dp))
+                                            }
+                                            Box(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
-                                                    .defaultMinSize(minHeight = 46.2.dp),
-                                                shape = RoundedCornerShape(20.dp),
-                                                enabled = !isRefreshingAiSuggestions && suggestion.isNotBlank(),
-                                                border = BorderStroke(
-                                                    width = 2.dp,
-                                                    brush = suggestionBorderBrush
-                                                ),
-                                                colors = ButtonDefaults.outlinedButtonColors(
-                                                    containerColor = if (isRefreshingAiSuggestions) {
-                                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                                                    } else {
-                                                        Color.Transparent
-                                                    },
-                                                    contentColor = if (isRefreshingAiSuggestions) {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onBackground
-                                                    },
-                                                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-                                                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                                                    .weight(1f),
+                                                contentAlignment = if (aiCorrectionDraftText.isBlank()) {
+                                                    Alignment.Center
+                                                } else {
+                                                    Alignment.CenterStart
+                                                }
                                             ) {
-                                                Text(
-                                                    text = suggestion,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                    textAlign = TextAlign.Center
-                                                )
+                                                if (aiCorrectionDraftText.isBlank()) {
+                                                    Column(
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.Center
+                                                    ) {
+                                                        Icon(
+                                                            painter = painterResource(id = R.drawable.ic_lucide_mic),
+                                                            contentDescription = "마이크",
+                                                            tint = colors.iconPlaceholder,
+                                                            modifier = Modifier.size(24.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.height(8.dp))
+                                                        Text(
+                                                            text = "말씀하시면\n여기에 표시됩니다",
+                                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                                fontSize = MaterialTheme.typography.bodyLarge.fontSize * textScale * 1.15f,
+                                                                fontWeight = FontWeight.Medium
+                                                            ),
+                                                            color = colors.textPlaceholder,
+                                                            textAlign = TextAlign.Center
+                                                        )
+                                                    }
+                                                } else {
+                                                    val draftScroll = rememberScrollState()
+                                                    LaunchedEffect(aiCorrectionDraftText, draftScroll.maxValue) {
+                                                        draftScroll.scrollTo(draftScroll.maxValue)
+                                                    }
+                                                    Text(
+                                                        text = aiCorrectionDraftText,
+                                                        modifier = Modifier.verticalScroll(draftScroll),
+                                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                                            fontSize = MaterialTheme.typography.bodyLarge.fontSize * textScale * 1.4f,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                }
                                             }
                                         }
-                                    }
-                                }
 
-                                Spacer(modifier = Modifier.height(12.dp))
+                                        Spacer(modifier = Modifier.height(12.dp))
 
-                                if (textModeLastMyBubble.isNotBlank() && !isAiCorrectionMode) {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(144.9.dp)
-                                            .clip(RoundedCornerShape(18.dp))
-                                            .background(Color(0xFFFFFFFF))
-                                            .border(
-                                                width = 1.dp,
-                                                color = Color(0xFFEAEAEA),
-                                                shape = RoundedCornerShape(18.dp)
-                                            )
-                                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                                        verticalArrangement = Arrangement.Top
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(id = R.drawable.ic_lucide_mic),
-                                                contentDescription = "마이크",
-                                                tint = Color(0xFF5D5D5D),
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Text(
-                                                text = "지금 이렇게 말하고 있어요",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = Color(0xFF5D5D5D)
-                                            )
+                                        when (aiCorrectionOverlayState) {
+                                            AiCorrectionOverlayState.RECORDING -> {
+                                                val startCorrectionEnabled =
+                                                    aiCorrectionDraftText.isNotBlank() &&
+                                                            !isAiCorrectionProcessing &&
+                                                            !isAiCorrectionTranscribing
+                                                val startCorrectionButtonBrush = if (startCorrectionEnabled) {
+                                                    Brush.horizontalGradient(
+                                                        colors = listOf(
+                                                            colors.correctionStart,
+                                                            colors.correctionMiddle,
+                                                            colors.correctionEnd
+                                                        )
+                                                    )
+                                                } else {
+                                                    val disabled = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
+                                                    Brush.horizontalGradient(colors = listOf(disabled, disabled))
+                                                }
+
+                                                Button(
+                                                    onClick = {
+                                                        val rawText = aiCorrectionDraftText
+                                                        if (rawText.isBlank() || isAiCorrectionProcessing || isAiCorrectionTranscribing) return@Button
+                                                        viewModel.stopAiCorrectionRecording()
+                                                        isAiCorrectionTranscribing = true
+                                                        coroutineScope.launch {
+                                                            val probeText = try {
+                                                                val probeFile = aiCorrectionProbeWavFile
+                                                                if (probeFile != null && probeFile.exists()) {
+                                                                    RemoteSttApi.recognize(probeFile).orEmpty()
+                                                                } else {
+                                                                    ""
+                                                                }
+                                                            } catch (e: Exception) {
+                                                                Log.w("WebRtcInCallScreen", "Whisper transcribe failed: ${e.message}")
+                                                                ""
+                                                            } finally {
+                                                                clearAiCorrectionProbeWav()
+                                                            }
+                                                            val textForCorrection = probeText.trim().ifBlank { rawText.trim() }
+                                                            viewModel.requestAiCorrection(
+                                                                rawText = textForCorrection,
+                                                                phoneNumber = settingPhoneNumber
+                                                            ) { _ ->
+                                                                isAiCorrectionTranscribing = false
+                                                                aiCorrectionOverlayState = AiCorrectionOverlayState.READY_TO_SEND
+                                                            }
+                                                        }
+                                                    },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(startCorrectionButtonBrush),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = Color.Transparent,
+                                                        contentColor = Color.White,
+                                                        disabledContainerColor = Color.Transparent,
+                                                        disabledContentColor = Color.White
+                                                    ),
+                                                    enabled = startCorrectionEnabled
+                                                ) {
+                                                    Text(
+                                                        when {
+                                                            isAiCorrectionTranscribing -> "음성 분석 중..."
+                                                            isAiCorrectionProcessing -> "AI 보정 중..."
+                                                            else -> "보정 시작"
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                            AiCorrectionOverlayState.READY_TO_SEND -> {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            onLocalAudioTransmissionToggle(false)
+                                                            viewModel.clearAiCorrectionDraft()
+                                                            viewModel.startAiCorrectionRecording()
+                                                            isAiCorrectionTranscribing = false
+                                                            prepareAiCorrectionProbeWav()
+                                                            aiCorrectionOverlayState = AiCorrectionOverlayState.RECORDING
+                                                        },
+                                                        modifier = Modifier.weight(1f),
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    ) {
+                                                        Text("다시 말하기")
+                                                    }
+                                                    Button(
+                                                        onClick = {
+                                                            val textToSend = aiCorrectionDraftText.trim()
+                                                            if (textToSend.isBlank() || isAiCorrectionSending) return@Button
+                                                            isAiCorrectionSending = true
+                                                            onLocalAudioTransmissionToggle(true)
+                                                            viewModel.sendMessage(
+                                                                textToSend,
+                                                                origin = org.duckdns.dorandoran.callaiassistant.ui.viewmodel.MessageOrigin.TEXT_MODE
+                                                            )
+                                                            speakTextWithTts(textToSend) {
+                                                                isAiCorrectionSending = false
+                                                                aiCorrectionOverlayState = AiCorrectionOverlayState.SENT
+                                                            }
+                                                        },
+                                                        modifier = Modifier.weight(1f),
+                                                        shape = RoundedCornerShape(12.dp),
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = primaryBlue,
+                                                            contentColor = Color.White
+                                                        ),
+                                                        enabled = aiCorrectionDraftText.isNotBlank() && !isAiCorrectionSending
+                                                    ) {
+                                                        Text(if (isAiCorrectionSending) "전송 중..." else "보내기")
+                                                    }
+                                                }
+                                            }
+                                            AiCorrectionOverlayState.SENT -> {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        onLocalAudioTransmissionToggle(false)
+                                                        viewModel.clearAiCorrectionDraft()
+                                                        viewModel.startAiCorrectionRecording()
+                                                        isAiCorrectionTranscribing = false
+                                                        prepareAiCorrectionProbeWav()
+                                                        aiCorrectionOverlayState = AiCorrectionOverlayState.RECORDING
+                                                    },
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    shape = RoundedCornerShape(12.dp)
+                                                ) {
+                                                    Text("다시 말하기")
+                                                }
+                                            }
                                         }
-                                        Spacer(modifier = Modifier.height(14.dp))
-                                        Text(
-                                            text = textModeLastMyBubble,
-                                            style = MaterialTheme.typography.bodyLarge.copy(
-                                                fontSize = MaterialTheme.typography.bodyLarge.fontSize * textScale,
-                                                fontWeight = FontWeight.SemiBold
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                } else {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(144.9.dp)
-                                            .clip(RoundedCornerShape(18.dp))
-                                            .background(Color(0xFFFFFFFF))
-                                            .border(
-                                                width = 1.dp,
-                                                color = Color(0xFFEAEAEA),
-                                                shape = RoundedCornerShape(18.dp)
-                                            )
-                                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                                        verticalArrangement = Arrangement.Top
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.Start
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(id = R.drawable.ic_lucide_mic),
-                                                contentDescription = "마이크",
-                                                tint = Color(0xFF5D5D5D),
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Text(
-                                                text = directSpeakPlaceholderText,
-                                                style = MaterialTheme.typography.bodyLarge.copy(
-                                                    fontSize = MaterialTheme.typography.bodyLarge.fontSize * textScale
-                                                ),
-                                                color = Color(0xFF5D5D5D),
-                                                textAlign = TextAlign.Start
-                                            )
+                                    } else {
+                                        Column {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(start = 2.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(id = R.drawable.ic_idea),
+                                                        contentDescription = "AI 추천",
+                                                        tint = Color.Unspecified,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Text(
+                                                        text = "AI 추천 답변",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = colors.textSuggestion
+                                                    )
+                                                }
+                                                val refreshInfiniteTransition = rememberInfiniteTransition(label = "refresh_rotation")
+                                                val refreshRotationAngle by refreshInfiniteTransition.animateFloat(
+                                                    initialValue = 0f,
+                                                    targetValue = -360f,
+                                                    animationSpec = infiniteRepeatable(
+                                                        animation = tween(durationMillis = 800, easing = LinearEasing),
+                                                        repeatMode = RepeatMode.Restart
+                                                    ),
+                                                    label = "refresh_angle"
+                                                )
+                                                IconButton(
+                                                    enabled = !isRefreshingAiSuggestions,
+                                                    onClick = {
+                                                        viewModel.refreshAiSuggestions()
+                                                    }
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(id = R.drawable.ic_redirect_refresh),
+                                                        contentDescription = "추천 새로고침",
+                                                        tint = secondaryTextColor,
+                                                        modifier = Modifier.rotate(
+                                                            if (isRefreshingAiSuggestions) refreshRotationAngle else 0f
+                                                        )
+                                                    )
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.height(3.dp))
+
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                val suggestionBorderBrush = Brush.horizontalGradient(
+                                                    colors = listOf(
+                                                        Color(0xFF8B79F6),
+                                                        Color(0xFF7B8CF8),
+                                                        Color(0xFF6BA3F8),
+                                                        Color(0xFF67BCCF),
+                                                        Color(0xFF7ADFD0)
+                                                    )
+                                                )
+                                                currentSuggestions.forEach { suggestion ->
+                                                    OutlinedButton(
+                                                        onClick = {
+                                                            if (isRefreshingAiSuggestions || suggestion.isBlank()) return@OutlinedButton
+                                                            sendDirectSuggestionNow(suggestion)
+                                                        },
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .defaultMinSize(minHeight = 46.2.dp),
+                                                        shape = RoundedCornerShape(20.dp),
+                                                        enabled = !isRefreshingAiSuggestions && suggestion.isNotBlank(),
+                                                        border = BorderStroke(
+                                                            width = 2.dp,
+                                                            brush = suggestionBorderBrush
+                                                        ),
+                                                        colors = ButtonDefaults.outlinedButtonColors(
+                                                            containerColor = if (isRefreshingAiSuggestions) {
+                                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                                            } else {
+                                                                Color.Transparent
+                                                            },
+                                                            contentColor = if (isRefreshingAiSuggestions) {
+                                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onBackground
+                                                            },
+                                                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    ) {
+                                                        Text(
+                                                            text = suggestion,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            maxLines = 2,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                            textAlign = TextAlign.Center
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.height(12.dp))
+                                        // pullUp으로 올린 만큼 더해 아래 상자의 위치를 맞춘다.
+                                        Spacer(modifier = Modifier.height(with(density) { upwardPx(12.dp).toDp() }))
+
+                                        if (textModeLastMyBubble.isNotBlank() && !isAiCorrectionMode) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 144.9.dp)
+                                                    .clip(RoundedCornerShape(18.dp))
+                                                    .background(colors.box)
+                                                    .border(
+                                                        width = 1.dp,
+                                                        color = colors.boxBorder,
+                                                        shape = RoundedCornerShape(18.dp)
+                                                    )
+                                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                                verticalArrangement = Arrangement.Top
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(id = R.drawable.ic_lucide_mic),
+                                                        contentDescription = "마이크",
+                                                        tint = colors.textGuide,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Text(
+                                                        text = "지금 이렇게 말하고 있어요",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = colors.textGuide
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.height(14.dp))
+                                                Text(
+                                                    text = textModeLastMyBubble,
+                                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                                        fontSize = MaterialTheme.typography.bodyLarge.fontSize * textScale,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                        } else {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 144.9.dp)
+                                                    .clip(RoundedCornerShape(18.dp))
+                                                    .background(colors.box)
+                                                    .border(
+                                                        width = 1.dp,
+                                                        color = colors.boxBorder,
+                                                        shape = RoundedCornerShape(18.dp)
+                                                    )
+                                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                                verticalArrangement = Arrangement.Top
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.Start
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(id = R.drawable.ic_lucide_mic),
+                                                        contentDescription = "마이크",
+                                                        tint = colors.textGuide,
+                                                        modifier = Modifier.size(24.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(10.dp))
+                                                    Text(
+                                                        text = directSpeakPlaceholderText,
+                                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                                            fontSize = MaterialTheme.typography.bodyLarge.fontSize * textScale
+                                                        ),
+                                                        color = colors.textGuide,
+                                                        textAlign = TextAlign.Start
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         } else {
                             if (connectionState != WebRtcConnectionState.IN_CALL) {
-                                Spacer(modifier = Modifier.height(300.dp))
+                                Spacer(modifier = Modifier.weight(1f, fill = false).height(300.dp))
                             }
                             Text(
                                 text = "전화 모드를 선택해주세요",
                                 style = MaterialTheme.typography.bodyLarge.copy(
                                     fontSize = 13.sp
                                 ),
-                                color = Color(0xFF5D5D5D),
+                                color = colors.textGuide,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(start = 2.dp),
@@ -1273,25 +1355,20 @@ fun WebRtcInCallScreen(
                                     onClick = { selectedMode = CallMode.DIRECT },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.3.dp),
+                                        .heightIn(min = 48.3.dp),
                                     shape = RoundedCornerShape(18.dp),
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (selectedMode == CallMode.DIRECT) primaryBlue else Color.White,
-                                        contentColor = if (selectedMode == CallMode.DIRECT) Color.White else Color.Black
+                                        containerColor = if (selectedMode == CallMode.DIRECT) primaryBlue else colors.box,
+                                        contentColor = if (selectedMode == CallMode.DIRECT) Color.White else colors.textStrong
                                     ),
                                     border = if (selectedMode == CallMode.DIRECT) null else BorderStroke(
                                         width = 1.dp,
-                                        color = if (isDark) Color(0xFF3C3F48) else Color(0xFFEAEAEA)
+                                        color = colors.boxBorder
                                     ),
                                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
                                 ) {
-                                    Text(
-                                        text = "직접 말하기",
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    ModeLabel("직접 말하기")
                                 }
 
                                 Button(
@@ -1300,25 +1377,20 @@ fun WebRtcInCallScreen(
                                     },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.3.dp),
+                                        .heightIn(min = 48.3.dp),
                                     shape = RoundedCornerShape(18.dp),
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (selectedMode == CallMode.AI_CORRECTION) primaryBlue else Color.White,
-                                        contentColor = if (selectedMode == CallMode.AI_CORRECTION) Color.White else Color.Black
+                                        containerColor = if (selectedMode == CallMode.AI_CORRECTION) primaryBlue else colors.box,
+                                        contentColor = if (selectedMode == CallMode.AI_CORRECTION) Color.White else colors.textStrong
                                     ),
                                     border = if (selectedMode == CallMode.AI_CORRECTION) null else BorderStroke(
                                         width = 1.dp,
-                                        color = if (isDark) Color(0xFF3C3F48) else Color(0xFFEAEAEA)
+                                        color = colors.boxBorder
                                     ),
                                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
                                 ) {
-                                    Text(
-                                        text = "AI 보정",
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    ModeLabel("AI 보정")
                                 }
 
                                 Button(
@@ -1356,38 +1428,38 @@ fun WebRtcInCallScreen(
                                     },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.3.dp),
+                                        .heightIn(min = 48.3.dp),
                                     shape = RoundedCornerShape(18.dp),
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (selectedMode == CallMode.TEXT) primaryBlue else Color.White,
-                                        contentColor = if (selectedMode == CallMode.TEXT) Color.White else Color.Black
+                                        containerColor = if (selectedMode == CallMode.TEXT) primaryBlue else colors.box,
+                                        contentColor = if (selectedMode == CallMode.TEXT) Color.White else colors.textStrong
                                     ),
                                     border = if (selectedMode == CallMode.TEXT) null else BorderStroke(
                                         width = 1.dp,
-                                        color = if (isDark) Color(0xFF3C3F48) else Color(0xFFEAEAEA)
+                                        color = colors.boxBorder
                                     ),
                                     elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
                                 ) {
-                                    Text(
-                                        text = "텍스트 통화",
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    ModeLabel("텍스트 통화")
                                 }
                             }
                         }
 
                         Spacer(modifier = Modifier.height(10.dp))
                     } else {
-                        KeypadScreenContent(
-                            modifier = Modifier.fillMaxWidth(),
-                            onKeyPress = { key ->
-                                playDtmfTone(toneGenerator, key)
-                                webRtcManager.sendDtmf(key)
-                            }
-                        )
+                        BoxWithConstraints(modifier = Modifier.weight(1f, fill = false)) {
+                            KeypadScreenContent(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
+                                fit = keypadFit(maxHeight, density.fontScale),
+                                onKeyPress = { key ->
+                                    playDtmfTone(toneGenerator, key)
+                                    webRtcManager.sendDtmf(key)
+                                }
+                            )
+                        }
 
                         Spacer(modifier = Modifier.height(10.dp))
                     }
@@ -1421,7 +1493,7 @@ fun WebRtcInCallScreen(
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_speaker_fill),
                                 contentDescription = "스피커",
-                                tint = if (isSpeakerphoneOn) primaryBlue else controlIconColor,
+                                tint = if (isSpeakerphoneOn) colors.accentCallIcon else controlIconColor,
                                 modifier = Modifier.size(32.dp)
                             )
                         }
@@ -1429,7 +1501,7 @@ fun WebRtcInCallScreen(
                         Text(
                             text = "스피커",
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFF5E5E5E)
+                            color = colors.textControl
                         )
                     }
 
@@ -1478,15 +1550,17 @@ fun WebRtcInCallScreen(
                             Icon(
                                 painter = painterResource(id = R.drawable.ic_keypad_fill),
                                 contentDescription = "숫자 키패드",
-                                tint = if (isKeypadActive) primaryBlue else controlIconColor,
+                                tint = if (isKeypadActive) colors.accentCallIcon else controlIconColor,
                                 modifier = Modifier.size(33.dp)
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = "숫자 키패드",
+                            maxLines = 1,
+                            autoSize = largeFontAutoSize(min = 9.sp, max = 12.sp),
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFF5E5E5E)
+                            color = colors.textControl
                         )
                     }
                 }
@@ -1512,6 +1586,30 @@ private enum class AiCorrectionOverlayState {
     SENT
 }
 
+/** 기본 글자 크기에서는 지금 모습 그대로 두고, 글자를 키웠을 때만 칸에 맞춘다. */
+@Composable
+private fun largeFontAutoSize(min: TextUnit, max: TextUnit): TextAutoSize? =
+    if (LocalDensity.current.fontScale > 1f) TextAutoSize.StepBased(minFontSize = min, maxFontSize = max) else null
+
+@Composable
+private fun ModeLabel(text: String) {
+    if (LocalDensity.current.fontScale > 1f) {
+        Text(
+            text = text.replace(' ', '\n'),
+            maxLines = 2,
+            textAlign = TextAlign.Center,
+            autoSize = largeFontAutoSize(min = 8.sp, max = 14.sp),
+            overflow = TextOverflow.Ellipsis
+        )
+    } else {
+        Text(text = text, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun captionLineHeight(textScale: Float) =
+    MaterialTheme.typography.bodyMedium.lineHeight * textScale.coerceAtLeast(1f)
+
 @Composable
 private fun CrisisInterventionPanel(
     remoteText: String,
@@ -1519,14 +1617,17 @@ private fun CrisisInterventionPanel(
     textScale: Float
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = remoteText.ifBlank { "네, 무엇을 도와드릴까요?" },
             style = MaterialTheme.typography.bodyMedium.copy(
-                fontSize = (MaterialTheme.typography.bodyMedium.fontSize.value * textScale * 1.4f).sp
+                fontSize = (MaterialTheme.typography.bodyMedium.fontSize.value * textScale * 1.4f).sp,
+                lineHeight = captionLineHeight(textScale)
             ),
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
@@ -1535,13 +1636,13 @@ private fun CrisisInterventionPanel(
         )
 
         Surface(
-            color = Color(0xFFEEF5FF),
+            color = LocalAppColors.current.bubbleMine,
             shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.height(32.dp)
+            modifier = Modifier.heightIn(min = 32.dp)
         ) {
             Row(
                 modifier = Modifier
-                    .height(32.dp)
+                    .heightIn(min = 32.dp)
                     .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1555,7 +1656,7 @@ private fun CrisisInterventionPanel(
                 Text(
                     text = "AI가 \"$interventionText\"를 대신 전달했습니다",
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp),
-                    color = Color(0xFF73777F)
+                    color = LocalAppColors.current.textMuted
                 )
             }
         }
@@ -1565,6 +1666,7 @@ private fun CrisisInterventionPanel(
 @Composable
 private fun KeypadScreenContent(
     modifier: Modifier = Modifier,
+    fit: KeypadFit,
     onKeyPress: (Char) -> Unit
 ) {
     val keypadWidth = 272.dp
@@ -1587,7 +1689,7 @@ private fun KeypadScreenContent(
                 .width(keypadWidth)
                 .offset(y = 2.dp)
                 .wrapContentHeight(),
-            verticalArrangement = Arrangement.spacedBy(19.dp),
+            verticalArrangement = Arrangement.spacedBy(fit.gap),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             dialPad.forEach { row ->
@@ -1604,6 +1706,7 @@ private fun KeypadScreenContent(
 
                         InCallDialPadButton(
                             key = key,
+                            fit = fit,
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 key.digit.firstOrNull()?.let { onKeyPress(it) }
@@ -1620,6 +1723,7 @@ private fun KeypadScreenContent(
 @Composable
 private fun InCallDialPadButton(
     key: InCallDialPadKey,
+    fit: KeypadFit,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     horizontalShift: androidx.compose.ui.unit.Dp = 0.dp
@@ -1629,12 +1733,12 @@ private fun InCallDialPadButton(
     } catch (_: Exception) {
         FontFamily.Default
     }
-    val digitColor = Color(0xFF000000)
+    val digitColor = LocalAppColors.current.textStrong
 
     Box(
         modifier = Modifier
             .then(modifier)
-            .height(66.dp)
+            .height(66.dp * fit.scale)
             .offset(x = horizontalShift)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.TopCenter
@@ -1644,35 +1748,35 @@ private fun InCallDialPadButton(
             verticalArrangement = Arrangement.Top
         ) {
             Box(
-                modifier = Modifier.height(38.dp),
+                modifier = Modifier.height(38.dp * fit.scale),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = key.digit,
                     style = TextStyle(
-                        fontSize = 32.sp,
+                        fontSize = fit.keyTextSize(32.sp),
                         fontFamily = pretendard,
                         fontWeight = FontWeight(650),
                         color = digitColor,
                         textAlign = TextAlign.Center
                     ),
                     modifier = when (key.digit) {
-                        "*" -> Modifier.offset(y = 7.dp)
+                        "*" -> Modifier.offset(y = 7.dp * fit.scale)
                         "0", "#" -> Modifier.offset(x = (-1).dp)
                         else -> Modifier
                     }
                 )
             }
             Column(
-                modifier = Modifier.height(28.dp),
-                verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.Top),
+                modifier = Modifier.height(28.dp * fit.scale),
+                verticalArrangement = Arrangement.spacedBy(1.dp * fit.scale, Alignment.Top),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (key.hangul.isNotBlank()) {
                     Text(
                         text = key.hangul,
                         style = TextStyle(
-                            fontSize = 12.sp,
+                            fontSize = fit.keyTextSize(12.sp),
                             fontFamily = pretendard,
                             fontWeight = FontWeight(600),
                             color = digitColor,
@@ -1680,20 +1784,20 @@ private fun InCallDialPadButton(
                             letterSpacing = 1.2.sp
                         ),
                         modifier = Modifier
-                            .height(14.dp)
-                            .offset(y = if (key.hangul == ";") 4.dp else 0.dp)
+                            .height(14.dp * fit.scale)
+                            .offset(y = if (key.hangul == ";") 4.dp * fit.scale else 0.dp)
                     )
                 }
                 Text(
                     text = key.latin.ifBlank { " " },
                     style = TextStyle(
-                        fontSize = 11.sp,
+                        fontSize = fit.keyTextSize(11.sp),
                         fontFamily = pretendard,
                         fontWeight = FontWeight(500),
                         color = if (key.latin.isBlank()) Color.Transparent else digitColor,
                         textAlign = TextAlign.Center
                     ),
-                    modifier = Modifier.height(13.dp)
+                    modifier = Modifier.height(13.dp * fit.scale)
                 )
             }
         }

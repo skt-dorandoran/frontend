@@ -14,7 +14,11 @@
     <color name="light_primary">#FF6650A4</color>
 
     <!-- 다크 모드 -->
-    <color name="dark_surface">#FF1C1B1F</color>
-    <color name="dark_background">#FF1C1B1F</color>
+    <color name="dark_surface">#FF111316</color>
+    <color name="dark_background">#FF111316</color>
     <color name="dark_primary">#FFD0BCFF</color>
+
+    <!-- 다이얼 화면의 지우기 아이콘 -->
+    <color name="backspace_body">#FFE2E6EF</color>
+    <color name="backspace_mark">#FF1C1B1F</color>
 </resources>
