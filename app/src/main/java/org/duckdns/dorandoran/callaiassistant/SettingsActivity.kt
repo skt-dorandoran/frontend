@@ -481,14 +481,14 @@ private fun SettingsMenuRow(
             )
             if (description != null) {
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(
+                WordWrapText(
                     text = description,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         color = LocalAppColors.current.textHint,
                         fontSize = 13.sp,
-                        fontWeight = descriptionFontWeight ?: FontWeight.Normal
-                    ),
-                    lineHeight = 19.sp
+                        fontWeight = descriptionFontWeight ?: FontWeight.Normal,
+                        lineHeight = 19.sp
+                    )
                 )
             }
         }
@@ -570,14 +570,14 @@ private fun SettingsToggleRow(
                 )
             )
             Spacer(modifier = Modifier.height(6.dp))
-            Text(
+            WordWrapText(
                 text = description,
                 style = MaterialTheme.typography.bodyMedium.copy(
                     color = LocalAppColors.current.textHint,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.Normal
-                ),
-                lineHeight = 19.sp
+                    fontWeight = FontWeight.Normal,
+                    lineHeight = 19.sp
+                )
             )
         }
 

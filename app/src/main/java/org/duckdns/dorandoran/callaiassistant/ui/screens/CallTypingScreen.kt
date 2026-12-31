@@ -1,5 +1,6 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.tabletInputTextStyle
 import androidx.compose.material3.LocalTextStyle
 import org.duckdns.dorandoran.callaiassistant.ui.components.WordWrapText
 import androidx.compose.ui.geometry.Size
@@ -120,7 +121,9 @@ fun CallTypingScreen(
     val isSideBySide = tablet == TabletLayout.SIDE_BY_SIDE
     val typingBodyBackground = colors.typingBackground
     // 태블릿에서는 추천 답변, 빠른 문구, 입력칸을 같은 크기로 키운다.
-    val inputTextStyle = if (tablet == TabletLayout.NONE) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
+    val inputTextStyle = MaterialTheme.typography.bodyMedium.let {
+        if (tablet == TabletLayout.NONE) it else LocalDensity.current.tabletInputTextStyle(it)
+    }
     val smallTextStyle = if (tablet == TabletLayout.NONE) MaterialTheme.typography.bodySmall else inputTextStyle
     val context = LocalContext.current
     val contactsVersion = rememberContactsVersion(context)
@@ -769,7 +772,8 @@ private fun SuggestionButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(999.dp)
+    // 태블릿에서 큰 글자로 세 줄이 되면 둥근 모서리에 글이 닿지 않게 한다. 두 줄까지는 모양이 같다.
+    val shape = RoundedCornerShape(if (LocalTabletLayout.current == TabletLayout.NONE) 999.dp else 32.dp)
     val gradientBrush = Brush.horizontalGradient(
         colors = listOf(
             Color(0xFF8B79F6),

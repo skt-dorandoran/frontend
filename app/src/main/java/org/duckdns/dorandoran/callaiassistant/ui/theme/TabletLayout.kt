@@ -1,5 +1,7 @@
 package org.duckdns.dorandoran.callaiassistant.ui.theme
 
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.TextStyle
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +50,12 @@ fun Density.tabletCaptionScale(layout: TabletLayout): Float =
 /** 텍스트 통화에서는 말풍선이 자막이다. 여러 줄을 함께 읽으므로 1.25배만 키우고, 큰 태블릿에서는 화면 배율이 더해져 약 1.6배가 된다. */
 fun Density.tabletBubbleScale(layout: TabletLayout): Float =
     if (layout == TabletLayout.NONE) 1f else 1.25f - 0.15f * (fontScale - 1f).coerceIn(0f, 1f)
+
+/** 태블릿의 추천 답변, 빠른 문구, 입력칸 글자는 16sp다. 시스템 글자를 이미 키웠으면 대화가 보일 자리를 남기려고 휴대폰 크기인 14sp까지 줄인다. */
+fun Density.tabletInputTextStyle(base: TextStyle): TextStyle {
+    val size = 16f - 2f * (fontScale - 1f).coerceIn(0f, 1f)
+    return base.copy(fontSize = size.sp, lineHeight = (size * 1.45f).sp)
+}
 
 /** 휴대폰은 매니페스트의 세로 고정을 그대로 쓰고, 가장 짧은 변이 600dp 이상일 때만 돌릴 수 있게 한다. */
 @Composable
