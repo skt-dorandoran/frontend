@@ -20,6 +20,8 @@ BACKGROUND_SECONDS = 60
 WAKE_REPEATS = 10
 PERMISSIONS = ["CALL_PHONE", "READ_CALL_LOG", "READ_CONTACTS", "READ_PHONE_STATE", "READ_PHONE_NUMBERS",
                "RECORD_AUDIO", "POST_NOTIFICATIONS"]
+SCREENS = ["AccessCodeActivity", "CallIntroPromptActivity", "MyPhoneNumberActivity", "OneClickReplyActivity",
+           "ServiceTermsActivity", "SettingsActivity", "VoiceCloneSettingsActivity", "VoiceTrainingActivity"]
 apk, out = sys.argv[1], pathlib.Path(sys.argv[2])
 results, failures = {}, []
 
@@ -365,6 +367,28 @@ async def check_denied_mic(peer):
     await end_call(peer)
 
 
+async def capture_screens():
+    """시스템 바까지 보이는 화면을 라이트와 다크, 제스처와 3버튼으로 찍는다. 수정 전후 결과를 픽셀로 비교할 때 쓴다."""
+    demo = "am broadcast -a com.android.systemui.demo -e command"
+    await run(sh, "settings put global sysui_demo_allowed 1")
+    for theme in ("no", "yes"):
+        await run(sh, f"cmd uimode night {theme}")
+        for navigation in ("gestural", "threebutton"):
+            await run(sh, f"cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.{navigation}")
+            await asyncio.sleep(5)
+            for command in ("enter", "clock -e hhmm 1200", "notifications -e visible false",
+                            "battery -e level 100 -e plugged false", "network -e wifi show -e level 4"):
+                await run(sh, f"{demo} {command}")
+            for activity in SCREENS:
+                await run(sh, f"am start -W -S -n {PKG}/.{activity}")
+                await asyncio.sleep(3)
+                await run(screenshot, f"screen-{activity}-{'dark' if theme == 'yes' else 'light'}-{navigation}")
+    await run(sh, f"{demo} exit")
+    await run(sh, "cmd uimode night no")
+    await run(sh, "cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.gestural")
+    await asyncio.sleep(5)
+
+
 async def main():
     out.mkdir(parents=True, exist_ok=True)
     sdk = int(sh("getprop ro.build.version.sdk"))
@@ -376,6 +400,7 @@ async def main():
     try:
         await unlock()
         await register()
+        await capture_screens()
         await check_background_mic(peer)
         await run(sh, f"locksettings set-pin {PIN}")
         await check_wake(peer, sdk)
