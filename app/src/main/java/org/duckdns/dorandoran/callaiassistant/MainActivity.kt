@@ -1037,17 +1037,25 @@ internal fun getDevicePhoneNumber(context: Context): String {
     if (!canReadDevicePhoneNumber(context)) return ""
     val subscriptions = context.getSystemService(SubscriptionManager::class.java) ?: return ""
 
-    // 권한이 일부만 있거나(SecurityException) 전화 기능이 없는 기기(UnsupportedOperationException)에서도 종료되지 않게 한다.
-    fun numberOf(subscriptionId: Int): String =
-        runCatching { subscriptions.getPhoneNumber(subscriptionId) }.getOrDefault("").filter { it.isDigit() }
+    // 권한이 일부만 있거나 전화 기능이 없는 기기에서도 종료되지 않게 한다.
+    fun numberOf(subscriptionId: Int): String = try {
+        subscriptions.getPhoneNumber(subscriptionId).filter { it.isDigit() }
+    } catch (_: SecurityException) {
+        ""
+    } catch (_: UnsupportedOperationException) {
+        ""
+    }
 
     val defaultNumber = numberOf(SubscriptionManager.DEFAULT_SUBSCRIPTION_ID)
     if (defaultNumber.isNotBlank()) return defaultNumber
-    return runCatching { subscriptions.activeSubscriptionInfoList }.getOrNull().orEmpty()
-        .asSequence()
-        .map { numberOf(it.subscriptionId) }
-        .firstOrNull { it.isNotBlank() }
-        .orEmpty()
+    val active = try {
+        subscriptions.activeSubscriptionInfoList.orEmpty()
+    } catch (_: SecurityException) {
+        emptyList()
+    } catch (_: UnsupportedOperationException) {
+        emptyList()
+    }
+    return active.asSequence().map { numberOf(it.subscriptionId) }.firstOrNull { it.isNotBlank() }.orEmpty()
 }
 
 @Composable
