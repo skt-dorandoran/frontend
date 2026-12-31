@@ -37,6 +37,7 @@ class CallListeningService : Service() {
         const val EXTRA_ROOM_ID = "room_id"
         const val EXTRA_CALLER_NUMBER = "caller_number"
         private const val INCOMING_DEBOUNCE_MS = 1500L
+        private const val RINGING_TIMEOUT_MS = 60_000L
         private var lastIncomingCallId: String? = null
         private var lastIncomingAt: Long = 0L
 
@@ -121,6 +122,7 @@ class CallListeningService : Service() {
     private fun stopIncomingNotification() {
         createNotificationChannel()
         enterForeground()
+        releaseWakeLock()
         try {
             val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.cancel(NOTIFICATION_ID + 1)
@@ -138,8 +140,12 @@ class CallListeningService : Service() {
             // onIncomingCallReceived는 null로 설정하지 않음 (다시 시작될 때 필요)
             stopListening()
         }
-        wakeLock?.takeIf { it.isHeld }?.release()
+        releaseWakeLock()
         super.onDestroy()
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.takeIf { it.isHeld }?.release()
     }
 
     private fun setupIncomingListener() {
@@ -158,6 +164,7 @@ class CallListeningService : Service() {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun showIncomingCall(callId: String, roomId: String, callerNumber: String) {
         createIncomingCallChannel()
         persistLatestCallNumber(callerNumber)
@@ -170,7 +177,8 @@ class CallListeningService : Service() {
         lastIncomingAt = now
         android.util.Log.d("CallListeningService", "showIncomingCall")
         
-        // WakeLock 획득 - 기기 화면 켜기
+        // 전체 화면 알림이 꺼져 있으면 수신 화면이 열리지 않으므로, 울리는 동안 화면을 직접 켜 둔다.
+        // 폐기 표시된 플래그지만 잠금 화면 알림만 뜰 때 화면을 켜는 대체 API가 없다.
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         val lock = wakeLock ?: powerManager.newWakeLock(
             PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
@@ -178,7 +186,7 @@ class CallListeningService : Service() {
         ).apply {
             setReferenceCounted(false)
         }.also { wakeLock = it }
-        lock.acquire(3000L) // 3초간 유지
+        lock.acquire(RINGING_TIMEOUT_MS)
         
         fun inCallIntent(intentAction: String) = Intent(this, InCallActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -243,7 +251,7 @@ class CallListeningService : Service() {
             .setFullScreenIntent(fullScreenPendingIntent, true)
             .setContentIntent(contentPendingIntent)
             .setAutoCancel(false)
-            .setTimeoutAfter(60000)
+            .setTimeoutAfter(RINGING_TIMEOUT_MS)
             .setSound(android.provider.Settings.System.DEFAULT_RINGTONE_URI)
             .setVibrate(longArrayOf(0, 500, 200, 500))
             .setLights(-0x10000, 1000, 1000)
