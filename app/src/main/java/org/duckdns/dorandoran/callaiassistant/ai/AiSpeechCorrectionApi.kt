@@ -1,17 +1,24 @@
 package org.duckdns.dorandoran.callaiassistant.ai
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.ConversationHistoryItem
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
 
 data class AiSpeechCorrectionResponse(
     val callId: String,
@@ -34,7 +41,7 @@ object AiSpeechCorrectionApi {
         rawText: String,
         conversationHistory: List<ConversationHistoryItem>,
         phoneNumber: String
-    ): AiSpeechCorrectionResponse? = runInterruptible(Dispatchers.IO) {
+    ): AiSpeechCorrectionResponse? = withContext(Dispatchers.IO) {
         try {
             val historyJson = JSONArray().apply {
                 conversationHistory.forEach { item ->
@@ -58,26 +65,38 @@ object AiSpeechCorrectionApi {
                 .post(body)
                 .build()
 
-            client.newCall(request).execute().use { response ->
-                val responseBody = response.body?.string().orEmpty()
-                if (!response.isSuccessful) {
-                    Log.e(TAG, "correct-speech failed: statusCode=${response.code}")
-                    return@runInterruptible null
-                }
-                val root = JSONObject(responseBody)
-                AiSpeechCorrectionResponse(
-                    callId = root.optString("callId"),
-                    correctedText = root.optString("correctedText"),
-                    rawText = root.optString("rawText"),
-                    confidence = root.optDouble("confidence", 0.0),
-                    processingTime = root.optLong("processingTime", 0L),
-                    message = root.optString("message"),
-                    timestamp = root.optString("timestamp")
-                )
+            val (status, responseBody) = client.newCall(request).await()
+            if (status !in 200..299) {
+                Log.e(TAG, "correct-speech failed: statusCode=$status")
+                return@withContext null
             }
+            val root = JSONObject(responseBody)
+            AiSpeechCorrectionResponse(
+                callId = root.optString("callId"),
+                correctedText = root.optString("correctedText"),
+                rawText = root.optString("rawText"),
+                confidence = root.optDouble("confidence", 0.0),
+                processingTime = root.optLong("processingTime", 0L),
+                message = root.optString("message"),
+                timestamp = root.optString("timestamp")
+            )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "correct-speech exception: ${e.javaClass.simpleName}")
             null
         }
+    }
+
+    /** 상태 코드와 본문을 받는다. 코루틴이 취소되면 읽는 중이어도 요청을 바로 끊는다. */
+    private suspend fun Call.await(): Pair<Int, String> = suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { cancel() }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
+
+            override fun onResponse(call: Call, response: Response) = continuation.resumeWith(
+                runCatching { response.use { it.code to it.body?.string().orEmpty() } }
+            )
+        })
     }
 }
