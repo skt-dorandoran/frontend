@@ -705,10 +705,15 @@ fun WebRtcInCallScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     // 전화번호는 줄이 나뉘지 않게 하고, 좁으면 글자를 줄인다.
                     val isNumber = displayNumber.none { it.isLetter() }
+                    val isLargeFont = LocalDensity.current.largeFontScale > 1f
                     Text(
                         text = displayNumber,
-                        maxLines = if (isNumber) 1 else Int.MAX_VALUE,
-                        autoSize = if (isNumber) {
+                        maxLines = when {
+                            isNumber -> 1
+                            isLargeFont -> 2
+                            else -> Int.MAX_VALUE
+                        },
+                        autoSize = if (isNumber || isLargeFont) {
                             TextAutoSize.StepBased(minFontSize = 15.sp, maxFontSize = 30.sp * textScale)
                         } else {
                             null
@@ -1226,7 +1231,7 @@ fun WebRtcInCallScreen(
                                                         Text(
                                                             text = suggestion,
                                                             style = MaterialTheme.typography.bodyMedium,
-                                                            maxLines = 2,
+                                                            maxLines = if (density.largeFontScale > 1f) Int.MAX_VALUE else 2,
                                                             overflow = TextOverflow.Ellipsis,
                                                             textAlign = TextAlign.Center
                                                         )

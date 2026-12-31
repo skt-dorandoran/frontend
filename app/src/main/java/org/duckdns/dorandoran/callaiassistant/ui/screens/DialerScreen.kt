@@ -157,7 +157,7 @@ fun DialerScreen(
         // 번호와 연락처 추천이 들어갈 자리는 늘 비워, 번호를 누르는 동안 추천이 잘리거나 키가 움직이지 않게 한다.
         val room = maxHeight - 52.dp - headerHeight - 73.dp - 47.dp
         val isShort = room - maxOf(44.dp, numberHeight) - 60.dp < 387.dp
-        val matchHeight = if (isShort) 48.dp else 60.dp
+        val matchHeight = with(density) { if (isShort) maxOf(48.dp, 28.sp.toDp()) else maxOf(60.dp, 28.sp.toDp() + 16.dp) }
         val keypadArea = room - (if (isShort) numberHeight else maxOf(44.dp, numberHeight)) - matchHeight
         val matchPadding = if (isShort) PaddingValues(horizontal = 12.dp) else ButtonDefaults.TextButtonContentPadding
         val gapScale = ((keypadArea - 228.dp) / 159.dp).coerceIn(0f, 1f)
@@ -258,7 +258,7 @@ fun DialerScreen(
                         TextButton(onClick = { onCallStarted(match.number) }, contentPadding = matchPadding) {
                             Text(
                                 text = "${match.name} ",
-                                maxLines = 1,
+                                maxLines = if (density.largeFontScale > 1f) 1 else 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false),
                                 style = TextStyle(

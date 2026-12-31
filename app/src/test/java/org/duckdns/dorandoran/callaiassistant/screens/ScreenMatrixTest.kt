@@ -74,8 +74,11 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
         controller.pause().stop().destroy()
 
         // 높이 400dp는 분할 화면을 살펴보려는 크기라 기록만 한다. 텍스트 통화의 종료 버튼은 3px 이하의 반올림 차이다.
-        val broken = problems.filterNot { it.startsWith("overlap") || it == "outside,통화 종료" }
-        if (size != "412x400" && System.getenv("SCREEN_RECORD_ONLY") == null) assertTrue("$name: $broken", broken.isEmpty())
+        // 긴 이름은 두 줄을 넘으면 말줄임표로 끝난다.
+        val broken = problems.filterNot { it.startsWith("overlap") || it == "outside,통화 종료" || it.startsWith("cut,행복가정의학과의원") }
+        if (size != "412x400") assertTrue("$name: $broken", broken.isEmpty())
+        val missing = missingFromReference(name)
+        assertTrue("$name: 412x915 화면에 보이던 것이 보이지 않는다: $missing", missing.isEmpty())
     }
 
     private fun dispatchInsets(activity: Activity, case: ScreenCase) {
@@ -89,6 +92,17 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
             .build()
         val content = activity.findViewById<ViewGroup>(android.R.id.content)
         for (i in 0 until content.childCount) ViewCompat.dispatchApplyWindowInsets(content.getChildAt(i), insets)
+    }
+
+    /** 기준 화면(412x915)에서 다 보이던 요소 중 이 크기에서 가려지거나 잘린 것. 길이가 화면마다 다른 목록은 뺀다. */
+    private fun missingFromReference(name: String): List<String> {
+        if (size !in phoneSizes || font != 1f || screen in scrollingScreens) return emptyList()
+        val reference = File("build/outputs/screens/${screen}_412x915_${theme}_$font.csv")
+        if (!reference.exists()) return emptyList()
+        fun shown(file: File) = file.readLines().filter { it.isNotBlank() }.map { it.split(",") }
+            .filter { it[1].toFloat() > 0.98f && it.last() == "false" }.map { it[0] }
+        val now = shown(File("build/outputs/screens/$name.csv")).toMutableList()
+        return shown(reference).filterNot { now.remove(it) }
     }
 
     private fun allNodes(): List<SemanticsNode> {
@@ -168,13 +182,16 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
         generateSequence(other.parent) { it.parent }.any { it.id == id }
 
     companion object {
+        private val phoneSizes = setOf("320x640", "320x711", "360x640", "360x780", "393x852", "480x1067")
+        private val scrollingScreens = setOf("settings", "history-many", "typing-many", "typing-keyboard", "one-click-keyboard")
         private val sizes = linkedMapOf(
+            // 기준 화면. 다른 크기와 비교하므로 가장 먼저 그린다.
+            "412x915" to "w412dp-h915dp-port-%s-420dpi",
             "320x640" to "w320dp-h640dp-port-%s-480dpi",
             "320x711" to "w320dp-h711dp-port-%s-480dpi",
             "360x640" to "w360dp-h640dp-port-%s-320dpi",
             "360x780" to "w360dp-h780dp-port-%s-480dpi",
             "393x852" to "w393dp-h852dp-port-%s-440dpi",
-            "412x915" to "w412dp-h915dp-port-%s-420dpi",
             "480x1067" to "w480dp-h1067dp-port-%s-360dpi",
             "673x841" to "w673dp-h841dp-port-%s-420dpi",
             "800x1280" to "w800dp-h1280dp-port-%s-240dpi",

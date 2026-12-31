@@ -37,9 +37,15 @@ internal fun referenceScale(width: Dp, height: Dp): Float {
     return if (abs(scale - 1f) < 0.01f) 1f else scale
 }
 
-/** 사용자가 고른 글자 크기에, 화면을 줄여도 글자를 덜 줄이는 보정을 곱한다. */
-internal fun referenceDensity(base: Density, scale: Float): Density =
-    if (scale == 1f) base else Density(base.density * scale, base.fontScale * max(1f, MIN_TEXT_SCALE / scale))
+/**
+ * 사용자가 고른 글자 크기에, 화면을 줄여도 글자를 덜 줄이는 보정을 곱한다.
+ * 글자를 이미 키운 사용자에게는 보정을 점점 줄여 2배에서 없앤다. 겹쳐 곱하면 작은 화면에서 버튼이 밀려난다.
+ */
+internal fun referenceDensity(base: Density, scale: Float): Density {
+    if (scale == 1f) return base
+    val boost = max(1f, MIN_TEXT_SCALE / scale) - 1f
+    return Density(base.density * scale, base.fontScale * (1f + boost * (2f - base.fontScale).coerceIn(0f, 1f)))
+}
 
 /** [content]를 412x915dp 기준 화면과 같은 비율로 그린다. 시스템 바와 키보드 여백은 픽셀로 전달되므로 실제 크기를 유지한다. */
 @Composable

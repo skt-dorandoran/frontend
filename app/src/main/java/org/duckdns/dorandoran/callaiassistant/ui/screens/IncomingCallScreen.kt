@@ -1,5 +1,10 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
@@ -55,6 +60,8 @@ fun IncomingCallScreen(
     val phoneNumberColor = colors.textMuted
     val rejectColor = Color(0xFFEF3D3D)
     val acceptColor = colors.accept
+    // 이름이 두 줄이 되면 기본 줄 높이로는 글자가 겹친다.
+    var isNameWrapped by remember(callerName) { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -87,6 +94,8 @@ fun IncomingCallScreen(
                 text = formatIncomingDisplay(callerName),
                 color = primaryTextColor,
                 fontSize = 30.sp,
+                lineHeight = if (isNameWrapped) 38.sp else TextUnit.Unspecified,
+                onTextLayout = { if (it.lineCount > 1) isNameWrapped = true },
                 fontWeight = FontWeight.SemiBold,
                 textAlign = TextAlign.Center
             )

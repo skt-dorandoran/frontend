@@ -50,7 +50,6 @@ jobs:
       - name: 단위 테스트, 화면 캡처, lint, 빌드
         env:
           SCREEN_MATRIX: full
-          SCREEN_RECORD_ONLY: "1"
         run: ./gradlew --no-daemon --continue testDebugUnitTest lintDebug assembleDebug assembleRelease
 
       # 화면별, 크기별, 글자 크기별 캡처. 지어낸 이름과 번호만 들어 있다.

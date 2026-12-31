@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant.screens
 
+import org.duckdns.dorandoran.callaiassistant.stt.RealtimeSttPayload
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -114,6 +115,9 @@ private val longSuggestions: CallViewModel.() -> Unit = {
         "죄송하지만 금요일 오전 열 시로 바꿀 수 있을까요? 그날이 더 편해요."
     )
 }
+
+/** 통화 화면의 자막은 음성 인식 결과만 보여 준다. */
+private fun caption(text: String): CallViewModel.() -> Unit = { updateRemoteSttMessage(RealtimeSttPayload(text = text), true) }
 
 private val manyMessages: CallViewModel.() -> Unit = {
     repeat(4) {
@@ -273,6 +277,15 @@ val screenCases = listOf(
     }),
     ScreenCase("call-silence", hidesNavigationBar = true, content = {
         InCall(WebRtcConnectionState.IN_CALL, true, extra = { onSilenceDetected(3.0) })
+    }),
+    ScreenCase("call-caption", hidesNavigationBar = true, content = {
+        InCall(WebRtcConnectionState.IN_CALL, extra = caption("목요일 오후 두 시 괜찮으세요?"))
+    }),
+    ScreenCase("call-caption-long", hidesNavigationBar = true, content = {
+        InCall(
+            WebRtcConnectionState.IN_CALL,
+            extra = caption("이비인후과는 이번 주 목요일 오후 두 시와 금요일 오전 열 시에 자리가 있습니다. 처음 오시는 분은 신분증을 꼭 챙겨 오세요.")
+        )
     }),
     ScreenCase("typing-many", hidesNavigationBar = true, prepare = saveReplies, content = {
         Typing { manyMessages(); longSuggestions() }
