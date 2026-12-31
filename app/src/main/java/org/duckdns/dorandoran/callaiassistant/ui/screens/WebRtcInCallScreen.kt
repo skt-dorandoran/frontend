@@ -254,7 +254,7 @@ fun WebRtcInCallScreen(
     val audioManager = remember {
         context.getSystemService(android.content.Context.AUDIO_SERVICE) as AudioManager
     }
-    var isSpeakerphoneOn by remember { mutableStateOf(audioManager.isSpeakerphoneOn) }
+    var isSpeakerphoneOn by remember { mutableStateOf(audioManager.isSpeakerActive()) }
     var hasAppliedInitialSpeakerphoneOff by remember { mutableStateOf(false) }
     // 음성 클론 TTS 분기용 상태
     val aiNotice by ApiClient.auth.notice.collectAsState()
@@ -310,7 +310,7 @@ fun WebRtcInCallScreen(
     }
 
     fun syncSpeakerphoneUiState() {
-        isSpeakerphoneOn = audioManager.isSpeakerphoneOn
+        isSpeakerphoneOn = audioManager.isSpeakerActive()
     }
 
     fun clearAiCorrectionProbeWav() {
@@ -1981,3 +1981,6 @@ fun WebRtcInCallScreenInCallPreview() {
         )
     }
 }
+
+private fun AudioManager.isSpeakerActive(): Boolean =
+    communicationDevice?.type == android.media.AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
