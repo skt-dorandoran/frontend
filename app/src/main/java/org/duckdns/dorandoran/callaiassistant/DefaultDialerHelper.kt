@@ -5,7 +5,6 @@ import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
-import android.telecom.TelecomManager
 import android.util.Log
 
 object DefaultDialerHelper {
@@ -42,27 +41,9 @@ object DefaultDialerHelper {
             }
         }
 
-        // 2) TelecomManager 폴백 (일부 기기에서 동작)
-        val telecomIntent = Intent(TelecomManager.ACTION_CHANGE_DEFAULT_DIALER).apply {
-            putExtra(TelecomManager.EXTRA_CHANGE_DEFAULT_DIALER_PACKAGE_NAME, activity.packageName)
-        }
-        if (tryStartActivity(activity, telecomIntent)) {
-            return true
-        }
-
-        // 3) 최종 폴백: 설정 화면
+        // 2) 폴백: 설정 화면
         openDefaultAppsSettings(activity)
         return true
-    }
-
-    private fun tryStartActivity(activity: Activity, intent: Intent): Boolean {
-        return try {
-            activity.startActivity(intent)
-            true
-        } catch (e: Exception) {
-            Log.w(TAG, "startActivity failed: ${e.message}", e)
-            false
-        }
     }
 
     /**
