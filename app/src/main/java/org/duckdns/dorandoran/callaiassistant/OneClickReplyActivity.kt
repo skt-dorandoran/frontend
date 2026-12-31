@@ -1,5 +1,7 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalInDetailPane
+import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -58,7 +60,7 @@ class OneClickReplyActivity : ComponentActivity() {
 }
 
 @Composable
-private fun OneClickReplyContent(onBack: () -> Unit) {
+internal fun OneClickReplyContent(onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val initialReplies = remember { SettingsStore.getOneClickReplies(context) }
     val editableReplies = remember { mutableStateListOf<String>().apply { addAll(initialReplies) } }
@@ -79,6 +81,7 @@ private fun OneClickReplyContent(onBack: () -> Unit) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .readableWidth()
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .imePadding()
@@ -96,17 +99,19 @@ private fun OneClickReplyContent(onBack: () -> Unit) {
                         .padding(horizontal = 0.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "뒤로가기",
-                            tint = LocalAppColors.current.textStrong
-                        )
+                    if (!LocalInDetailPane.current) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = "뒤로가기",
+                                tint = LocalAppColors.current.textStrong
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "원클릭 답변",
                         style = MaterialTheme.typography.titleMedium.copy(

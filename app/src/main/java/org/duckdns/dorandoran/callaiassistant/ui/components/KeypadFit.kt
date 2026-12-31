@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant.ui.components
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.largeFontScale
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.platform.LocalDensity
@@ -44,5 +45,9 @@ fun keypadFit(available: Dp, fontScale: Float): KeypadFit {
 @Composable
 fun KeypadFit.keyTextSize(size: TextUnit): TextUnit = with(LocalDensity.current) {
     // 줄 높이가 칸을 넘지 않게 4% 작게 잡는다.
-    if (fontScale == 1f && scale == 1f) size else min(size.toDp(), (size.value * scale * 0.96f).dp).toSp()
+    when {
+        fontScale == 1f && scale == 1f -> size
+        largeFontScale == 1f && scale == 1f -> size.value.dp.toSp()
+        else -> min(size.toDp(), (size.value * scale * 0.96f).dp).toSp()
+    }
 }

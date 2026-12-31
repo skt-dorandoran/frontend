@@ -1,5 +1,8 @@
 package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.components.atMostRemaining
+import androidx.compose.ui.text.style.TextOverflow
+import org.duckdns.dorandoran.callaiassistant.ui.theme.largeFontScale
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.PaddingValues
 import org.duckdns.dorandoran.callaiassistant.ui.components.keyTextSize
@@ -65,6 +68,9 @@ fun DialerScreen(
     onOpenSettings: () -> Unit = {},
     onOpenContactSearch: (String) -> Unit = {},
     onOpenCallHistory: () -> Unit = {},
+    showTabs: Boolean = true,
+    // 연락처 추천을 다른 칸에 보일 때 쓴다. 비어 있으면 번호 아래에 첫 번째 추천을 보인다.
+    onSuggestions: ((ContactSuggestions) -> Unit)? = null,
 ) {
     var phoneNumber by remember(initialPhoneNumber) { mutableStateOf(initialPhoneNumber) }
     var showLastCalledNumber by remember { mutableStateOf(false) }
@@ -141,6 +147,7 @@ fun DialerScreen(
             contactMatches = matches
             contactTotalCount = total
         }
+        onSuggestions?.invoke(ContactSuggestions(phoneNumber, contactMatches, contactTotalCount))
     }
 
     BoxWithConstraints(
@@ -152,17 +159,16 @@ fun DialerScreen(
         val headerHeight = with(density) { maxOf(43.dp, 30.sp.toDp() * 1.25f) }
         val numberHeight = with(density) { maxOf(34.dp, 28.sp.toDp() * 1.2f) }
         // 위아래 여백, 헤더, 번호, 통화 버튼, 탭을 뺀 높이가 키패드와 그 둘레 간격의 몫이다.
-        val room = maxHeight - 52.dp - headerHeight - numberHeight - 73.dp - 47.dp
-        // 이보다 낮은 화면에서는 검색 결과가 들어갈 한 줄을 미리 비워, 번호를 누르는 동안 키가 움직이지 않게 한다.
-        val isShort = room < 387.dp
-        val matchHeight = with(density) { maxOf(24.dp, 20.sp.toDp()) }
-        // 글자를 키우면 번호 둘레에도 자리를 더 남긴다.
-        val keypadArea = if (isShort) room - matchHeight else room - 24.dp * (density.fontScale - 1f).coerceAtLeast(0f)
-        val matchPadding = if (isShort) PaddingValues(horizontal = 12.dp) else ButtonDefaults.TextButtonContentPadding
+        // 번호와 연락처 추천이 들어갈 자리는 늘 비워, 번호를 누르는 동안 추천이 잘리거나 키가 움직이지 않게 한다.
+        val room = maxHeight - 52.dp - headerHeight - 73.dp - 47.dp
+        val isShort = room - maxOf(44.dp, numberHeight) - 60.dp < 387.dp
+        val matchHeight = with(density) { if (isShort) maxOf(48.dp, 28.sp.toDp()) else maxOf(60.dp, 28.sp.toDp() + 16.dp) }
+        val keypadArea = room - (if (isShort) numberHeight else maxOf(44.dp, numberHeight)) - matchHeight
+        val matchPadding = PaddingValues(horizontal = 12.dp, vertical = if (isShort) 0.dp else 4.dp)
         val gapScale = ((keypadArea - 228.dp) / 159.dp).coerceIn(0f, 1f)
         fun gap(normal: Dp) = 8.dp + (normal - 8.dp) * gapScale
         val gaps = gap(24.dp) + gap(18.dp) + gap(24.dp)
-        val fit = keypadFit(keypadArea - gaps, density.fontScale)
+        val fit = keypadFit(keypadArea - gaps, density.largeFontScale)
         val needsScroll = keypadArea < KeypadFit.MinHeight + 24.dp
         Column(
             modifier = Modifier
@@ -249,14 +255,19 @@ fun DialerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = if (isShort) matchHeight else 60.dp),
+                        .heightIn(min = matchHeight),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (contactMatches.isNotEmpty()) {
+                    if (onSuggestions != null) {
+                        // 추천은 왼쪽 칸에 나온다. 자리는 비워 두어 접고 펼 때 키가 움직이지 않게 한다.
+                    } else if (contactMatches.isNotEmpty()) {
                         val match = contactMatches.first()
                         TextButton(onClick = { onCallStarted(match.number) }, contentPadding = matchPadding) {
                             Text(
                                 text = "${match.name} ",
+                                maxLines = if (density.largeFontScale > 1f) 1 else 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                                 style = TextStyle(
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
@@ -269,6 +280,7 @@ fun DialerScreen(
                                     phoneNumber.filter { it.isDigit() },
                                     colors.textMatch
                                 ),
+                                softWrap = false,
                                 style = TextStyle(
                                     fontSize = 14.sp,
                                     color = colors.textDescription
@@ -404,67 +416,69 @@ fun DialerScreen(
                     }
                 }
 
-                // (2) 하단 토글 바
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
+                if (showTabs) {
+                    // (2) 하단 토글 바
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(47.dp)
-                            .background(color = colors.tabTrack, shape = RoundedCornerShape(size = 23.dp))
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        // 최근 기록 (Inactive)
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(39.dp)
-                                .clip(RoundedCornerShape(23.dp))
-                                .clickable { onOpenCallHistory() },
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .height(47.dp)
+                                .background(color = colors.tabTrack, shape = RoundedCornerShape(size = 23.dp))
+                                .padding(4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "최근 기록",
-                                style = TextStyle(
-                                    fontSize = 15.sp,
-                                    fontFamily = pretendardFont,
-                                    fontWeight = FontWeight(500),
-                                    color = colors.textMuted,
-                                    textAlign = TextAlign.Center,
+                            // 최근 기록 (Inactive)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(39.dp)
+                                    .clip(RoundedCornerShape(23.dp))
+                                    .clickable { onOpenCallHistory() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "최근 기록",
+                                    style = TextStyle(
+                                        fontSize = 15.sp,
+                                        fontFamily = pretendardFont,
+                                        fontWeight = FontWeight(500),
+                                        color = colors.textMuted,
+                                        textAlign = TextAlign.Center,
+                                    )
                                 )
-                            )
-                        }
+                            }
 
-                        // 키패드 (Active)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(39.dp)
-                                .shadow(
-                                    elevation = 24.dp,
-                                    spotColor = Color(0x33959DA5),
-                                    ambientColor = Color(0x33959DA5),
-                                    shape = RoundedCornerShape(size = 23.dp)
+                            // 키패드 (Active)
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(39.dp)
+                                    .shadow(
+                                        elevation = 24.dp,
+                                        spotColor = Color(0x33959DA5),
+                                        ambientColor = Color(0x33959DA5),
+                                        shape = RoundedCornerShape(size = 23.dp)
+                                    )
+                                    .background(color = colors.tabSelected, shape = RoundedCornerShape(size = 23.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "키패드",
+                                    style = TextStyle(
+                                        fontSize = 15.sp,
+                                        fontFamily = pretendardFont,
+                                        fontWeight = FontWeight(500),
+                                        color = colors.textTitle,
+                                        textAlign = TextAlign.Center,
+                                    )
                                 )
-                                .background(color = colors.tabSelected, shape = RoundedCornerShape(size = 23.dp)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "키패드",
-                                style = TextStyle(
-                                    fontSize = 15.sp,
-                                    fontFamily = pretendardFont,
-                                    fontWeight = FontWeight(500),
-                                    color = colors.textTitle,
-                                    textAlign = TextAlign.Center,
-                                )
-                            )
+                            }
                         }
                     }
                 }
@@ -605,6 +619,81 @@ private fun CallButton(onClick: () -> Unit) {
             tint = Color(0xFF5BC774),
             modifier = Modifier.size(32.dp)
         )
+    }
+}
+
+/** 누른 번호로 찾은 연락처 */
+data class ContactSuggestions(
+    val query: String = "",
+    val matches: List<ContactMatch> = emptyList(),
+    val total: Int = 0
+)
+
+/** 태블릿 왼쪽 칸의 연락처 추천. 전화 기록 항목과 같은 카드로 보인다. */
+@Composable
+internal fun ContactSuggestionList(
+    suggestions: ContactSuggestions,
+    onCallNumber: (String) -> Unit,
+    onOpenContactSearch: (String) -> Unit
+) {
+    if (suggestions.matches.isEmpty()) return
+    val colors = LocalAppColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .atMostRemaining { height -> height * 6 / 10 }
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "연락처 검색 결과",
+            style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground),
+            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp)
+        )
+        suggestions.matches.forEach { match ->
+            Card(
+                onClick = { onCallNumber(match.number) },
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = match.name,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.textTitle
+                        )
+                        Text(
+                            text = buildHighlightedNumber(
+                                formatPhoneNumber(match.number),
+                                suggestions.query.filter { it.isDigit() },
+                                colors.textMatch
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textDescription
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(id = R.drawable.phone_icon),
+                        contentDescription = "통화",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+        if (suggestions.total > suggestions.matches.size) {
+            TextButton(onClick = { onOpenContactSearch(suggestions.query) }) {
+                Text("검색 결과 ${suggestions.total}건 보기 >")
+            }
+        }
     }
 }
 
