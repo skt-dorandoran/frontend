@@ -1,5 +1,6 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
@@ -72,11 +73,13 @@ import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.MessageOrigin
 import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.ChatMessage
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTtsApi
+import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcConnectionState
 import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcManager
 import org.duckdns.dorandoran.callaiassistant.util.ContactLookupUtil
 import org.duckdns.dorandoran.callaiassistant.util.rememberContactsVersion
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -130,6 +133,9 @@ fun CallTypingScreen(
     val aiSuggestionTop2 by viewModel.aiSuggestionTop2.collectAsState()
     val isRefreshingAiSuggestions by viewModel.isRefreshingAiSuggestions.collectAsState()
     val remoteAudioLevel by webRtcManager.remoteAudioLevel.collectAsState()
+    val isRemoteSpeaking by webRtcManager.isRemoteSpeaking.collectAsState()
+    val connectionState by webRtcManager.connectionState.collectAsState()
+    val silenceIntervention by viewModel.silenceIntervention.collectAsState()
     val sharedSuggestions = listOf(aiSuggestionTop1, aiSuggestionTop2)
     val typingHeaderDisplayInfo by produceState(
         initialValue = ContactLookupUtil.DisplayInfo(primary = callInfo.phoneNumber.ifBlank { "상대방" }, secondary = ""),
@@ -213,6 +219,55 @@ fun CallTypingScreen(
             }
         } else {
             markSendDone()
+        }
+    }
+
+    // 침묵 안내. 조건과 간격은 음성 통화 화면과 같고, 내 글을 읽어 주는 중에는 재생하지 않는다.
+    LaunchedEffect(silenceIntervention.eventId, connectionState, isRemoteSpeaking) {
+        if (!silenceIntervention.visible || silenceIntervention.eventId <= 0L) return@LaunchedEffect
+        if (!SettingsStore.isSilenceInterventionTtsEnabled(context) ||
+            connectionState != WebRtcConnectionState.IN_CALL ||
+            isRemoteSpeaking || isSendingMessage || !isTtsReady
+        ) {
+            viewModel.dismissSilenceIntervention()
+            return@LaunchedEffect
+        }
+        val text = silenceIntervention.interventionText.ifBlank { "잠시만요" }
+        try {
+            webRtcManager.markInterventionPlaybackStarted()
+            val wavFile = if (isVoiceCloneEnabled && !voiceId.isNullOrBlank()) {
+                VoiceCloneTtsApi.synthesizeVoiceClone(
+                    callId = "call_typing_${System.currentTimeMillis()}",
+                    text = text,
+                    voiceId = voiceId,
+                    sourceType = "crisis_intervention",
+                    context = context.applicationContext
+                )
+            } else {
+                null
+            }
+            // 음성을 만드는 사이에 보낸 글이 있으면 그 글을 끊지 않는다.
+            if (isSendingMessage) {
+                wavFile?.delete()
+                return@LaunchedEffect
+            }
+            viewModel.sendMessage(text, origin = MessageOrigin.SILENCE_INTERVENTION)
+            val onDone = { webRtcManager.markInterventionPlaybackFinished() }
+            if (wavFile != null && wavFile.exists()) {
+                withContext(Dispatchers.IO) {
+                    org.duckdns.dorandoran.callaiassistant.tts.SherpaOnnxTtsManager.playWavFile(
+                        wavFile = wavFile,
+                        audioManager = audioManager,
+                        onDone = onDone
+                    )
+                }
+            } else {
+                TtsManager.speak(tts = messageTts, text = text, audioManager = audioManager, onDone = onDone)
+            }
+            delay(8000)
+        } finally {
+            webRtcManager.markInterventionPlaybackFinished()
+            viewModel.dismissSilenceIntervention()
         }
     }
 
@@ -650,6 +705,7 @@ fun CallTypingScreen(
                         keySize = ((maxHeight - 84.dp) / 4).coerceIn(48.dp, 72.dp),
                         onKeyPress = { key ->
                             playTypingModeDtmfTone(toneGenerator, key)
+                            webRtcManager.sendDtmf(key)
                         }
                     )
                 }
@@ -777,9 +833,13 @@ private fun TypingModeDialPadButton(
     size: Dp,
     onClick: () -> Unit
 ) {
-    // 숫자와 두 줄 글자의 줄 높이를 합하면 60sp다. 키보다 커지면 같은 비율로 줄인다.
-    val textRatio = with(LocalDensity.current) { (size / 60.sp.toDp()).coerceAtMost(1f) }
-    fun TextStyle.fit() = if (textRatio == 1f) this else copy(fontSize = fontSize * textRatio, lineHeight = lineHeight * textRatio)
+    // 숫자(28sp)와 두 줄 글자(16sp씩)의 줄 높이를 합한 것이 키보다 커지면 키에 맞는 크기로 줄인다.
+    val density = LocalDensity.current
+    val isTooTall = with(density) { 28.sp.toDp() + 16.sp.toDp() * 2 > size }
+    fun TextStyle.fit() = if (!isTooTall) this else with(density) {
+        val ratio = size / 62.dp
+        copy(fontSize = (fontSize.value * ratio).dp.toSp(), lineHeight = (lineHeight.value / fontSize.value).em)
+    }
     Box(
         modifier = Modifier
             .size(size)

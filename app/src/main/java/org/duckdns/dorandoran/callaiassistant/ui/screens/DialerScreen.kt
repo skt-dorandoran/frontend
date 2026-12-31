@@ -1,5 +1,7 @@
 package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.compose.ui.text.style.TextOverflow
+import org.duckdns.dorandoran.callaiassistant.ui.theme.largeFontScale
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.foundation.layout.PaddingValues
 import org.duckdns.dorandoran.callaiassistant.ui.components.keyTextSize
@@ -152,17 +154,16 @@ fun DialerScreen(
         val headerHeight = with(density) { maxOf(43.dp, 30.sp.toDp() * 1.25f) }
         val numberHeight = with(density) { maxOf(34.dp, 28.sp.toDp() * 1.2f) }
         // 위아래 여백, 헤더, 번호, 통화 버튼, 탭을 뺀 높이가 키패드와 그 둘레 간격의 몫이다.
-        val room = maxHeight - 52.dp - headerHeight - numberHeight - 73.dp - 47.dp
-        // 이보다 낮은 화면에서는 검색 결과가 들어갈 한 줄을 미리 비워, 번호를 누르는 동안 키가 움직이지 않게 한다.
-        val isShort = room < 387.dp
-        val matchHeight = with(density) { maxOf(24.dp, 20.sp.toDp()) }
-        // 글자를 키우면 번호 둘레에도 자리를 더 남긴다.
-        val keypadArea = if (isShort) room - matchHeight else room - 24.dp * (density.fontScale - 1f).coerceAtLeast(0f)
-        val matchPadding = if (isShort) PaddingValues(horizontal = 12.dp) else ButtonDefaults.TextButtonContentPadding
+        // 번호와 연락처 추천이 들어갈 자리는 늘 비워, 번호를 누르는 동안 추천이 잘리거나 키가 움직이지 않게 한다.
+        val room = maxHeight - 52.dp - headerHeight - 73.dp - 47.dp
+        val isShort = room - maxOf(44.dp, numberHeight) - 60.dp < 387.dp
+        val matchHeight = with(density) { if (isShort) maxOf(48.dp, 28.sp.toDp()) else maxOf(60.dp, 28.sp.toDp() + 16.dp) }
+        val keypadArea = room - (if (isShort) numberHeight else maxOf(44.dp, numberHeight)) - matchHeight
+        val matchPadding = PaddingValues(horizontal = 12.dp, vertical = if (isShort) 0.dp else 4.dp)
         val gapScale = ((keypadArea - 228.dp) / 159.dp).coerceIn(0f, 1f)
         fun gap(normal: Dp) = 8.dp + (normal - 8.dp) * gapScale
         val gaps = gap(24.dp) + gap(18.dp) + gap(24.dp)
-        val fit = keypadFit(keypadArea - gaps, density.fontScale)
+        val fit = keypadFit(keypadArea - gaps, density.largeFontScale)
         val needsScroll = keypadArea < KeypadFit.MinHeight + 24.dp
         Column(
             modifier = Modifier
@@ -249,7 +250,7 @@ fun DialerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = if (isShort) matchHeight else 60.dp),
+                        .heightIn(min = matchHeight),
                     contentAlignment = Alignment.Center
                 ) {
                     if (contactMatches.isNotEmpty()) {
@@ -257,6 +258,9 @@ fun DialerScreen(
                         TextButton(onClick = { onCallStarted(match.number) }, contentPadding = matchPadding) {
                             Text(
                                 text = "${match.name} ",
+                                maxLines = if (density.largeFontScale > 1f) 1 else 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                                 style = TextStyle(
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
@@ -269,6 +273,7 @@ fun DialerScreen(
                                     phoneNumber.filter { it.isDigit() },
                                     colors.textMatch
                                 ),
+                                softWrap = false,
                                 style = TextStyle(
                                     fontSize = 14.sp,
                                     color = colors.textDescription

@@ -88,6 +88,8 @@ class InCallActivity : ComponentActivity() {
         // 잠금 화면 위에 표시 및 화면 켜기 설정 (API별 호환 처리, 권한 필요 없음)
         setShowWhenLocked(true)
         setTurnScreenOn(true)
+        // 최근 앱 목록에 통화 내용이 보이지 않게 한다.
+        setRecentsScreenshotEnabled(false)
         // 추가: 화면 끄기 방지 (선택사항)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         
