@@ -20,7 +20,7 @@ import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalTabletLayout
 import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
 
 /** 연결이 끊겨 다시 잇는 동안의 안내. */
-const val RECONNECTING_NOTICE = "연결이 끊겨 다시 연결하고 있어요. 지금은 소리가 전달되지 않아요."
+const val RECONNECTING_NOTICE = "다시 연결하고 있어요. 지금은 소리가 전달되지 않아요."
 
 /** 통화 중 연결이 끊겼거나 자막, AI 기능을 쓸 수 없는 이유를 보여 준다. */
 @Composable
