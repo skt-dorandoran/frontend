@@ -1,5 +1,7 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import android.util.TypedValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.heightIn
@@ -159,6 +161,7 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
                 Spacer(modifier = Modifier.height(16.dp))
 
                 // 입력 필드 - 앱 스타일에 맞춘 연한 회색 배경 + 라운드
+                val inputTextSize = with(LocalDensity.current) { 16.sp.toPx() }
                 AndroidView(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -173,7 +176,6 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
                         editText.setSelection(editText.text?.length ?: 0)
                         editText.background = null
                         editText.setSelectAllOnFocus(true)
-                        editText.textSize = 16f
                         editText.addTextChangedListener(object : TextWatcher {
                             override fun afterTextChanged(s: Editable?) {
                                 val digitsOnly = extractPhoneDigits(s?.toString().orEmpty())
@@ -194,6 +196,7 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
                     },
                     update = { editText ->
                         editText.setTextColor(colors.textItem.toArgb())
+                        editText.setTextSize(TypedValue.COMPLEX_UNIT_PX, inputTextSize)
                         val formatted = formatPhoneNumberForInput(inputNumber)
                         if (editText.text?.toString() != formatted) {
                             editText.setText(formatted)

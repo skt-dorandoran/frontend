@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.largeFontScale
 import org.duckdns.dorandoran.callaiassistant.ui.components.TopBottomLayout
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
@@ -286,7 +287,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                 lineHeight = 38.sp,
                                 maxLines = 2,
                                 // 큰 글자에서 낱말 중간에 줄이 나뉘지 않게 글자를 줄인다.
-                                softWrap = LocalDensity.current.fontScale <= 1f,
+                                softWrap = LocalDensity.current.largeFontScale == 1f,
                                 autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 28.sp)
                             )
                         }
@@ -521,7 +522,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                                     lineHeight = 38.sp,
                                     maxLines = 2,
                                     // 큰 글자에서 낱말 중간에 줄이 나뉘지 않게 글자를 줄인다.
-                                    softWrap = LocalDensity.current.fontScale <= 1f,
+                                    softWrap = LocalDensity.current.largeFontScale == 1f,
                                     autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 28.sp)
                                 )
                             }
