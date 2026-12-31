@@ -1456,6 +1456,7 @@ fun WebRtcInCallScreen(
                                 fit = keypadFit(maxHeight, density.fontScale),
                                 onKeyPress = { key ->
                                     playDtmfTone(toneGenerator, key)
+                                    webRtcManager.sendDtmf(key)
                                 }
                             )
                         }
