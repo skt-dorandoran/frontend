@@ -86,9 +86,12 @@ def awake():
 
 
 def service_types():
-    """포그라운드 서비스 종류. 전화 0x4, 마이크 0x80."""
-    m = re.search(r"isForeground=true.*?types=(?:0x)?([0-9a-f]+)", sh(f"dumpsys activity services {PKG}"), re.S)
-    return int(m[1], 16) if m else 0
+    """포그라운드 서비스 종류. 전화 0x4, 마이크 0x80. API 33은 종류를 보여 주지 않아 unknown이다."""
+    text = sh(f"dumpsys activity services {PKG}")
+    if "isForeground=true" not in text:
+        return "none"
+    m = re.search(r"isForeground=true.*?types=(?:0x)?([0-9a-f]+)", text, re.S)
+    return hex(int(m[1], 16)) if m else "unknown"
 
 
 def recordings():
@@ -111,6 +114,8 @@ async def lock():
     end = time.time() + 20
     while await run(awake) and time.time() < end:
         await asyncio.sleep(0.5)
+    if await run(awake):
+        raise RuntimeError("화면을 끄지 못함")
     await asyncio.sleep(6)  # 자동 잠금 시간이 지나 실제로 잠기게 한다.
 
 
@@ -133,6 +138,7 @@ def set_up():
         sh(f"pm grant {PKG} android.permission.{name}")
     sh(f"dumpsys deviceidle whitelist +{PKG}")
     sh("settings put system screen_off_timeout 600000")
+    sh("settings put secure immersive_mode_confirmations confirmed")  # 시스템의 전체 화면 안내가 버튼을 가리지 않게 한다.
     for scale in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         sh(f"settings put global {scale} 0")
     prefs = """<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
@@ -195,7 +201,7 @@ async def sample(peer, seconds):
     elapsed = time.time() - start
     return {"samples": count, "silenced": silenced, "no_recording": missing,
             "packets_per_second": round((await peer.packets() - before) / elapsed, 1),
-            "service_types": hex(await run(service_types)), "last": lines[:2]}
+            "service_types": await run(service_types), "last": lines[:2]}
 
 
 def carried(s):
@@ -209,10 +215,11 @@ async def end_call(peer):
 
 async def check_background_mic(peer):
     await open_app(peer)
-    record("대기 중 서비스 종류", hex(await run(service_types)))
+    record("대기 중 서비스 종류", await run(service_types))
     await peer.ring()
     if not await answer(peer, "background"):
-        return expect("앱을 내려도 마이크 유지", False, "통화가 연결되지 않음")
+        expect("앱을 내려도 마이크 유지", False, "통화가 연결되지 않음")
+        return await end_call(peer)
     record("앱이 보일 때", await sample(peer, 10))
     await run(sh, "input keyevent KEYCODE_HOME")
     await asyncio.sleep(8)  # 앱을 내린 뒤 마이크를 막기까지의 유예 시간을 넘긴다.
@@ -220,7 +227,7 @@ async def check_background_mic(peer):
     expect("앱을 내려도 마이크 유지", carried(state), state)
     await end_call(peer)
     types = await run(service_types)
-    expect("통화가 끝나면 전화 종류만 남음", types == 0x4, hex(types))
+    expect("통화가 끝나면 전화 종류만 남음", types in ("0x4", "unknown"), types)
 
 
 async def wake_rounds(peer, repeats):
@@ -254,7 +261,8 @@ async def check_locked_answer(peer):
     await lock()
     await peer.ring()
     if not await answer(peer, "locked"):
-        return expect("잠금 화면에서 받아도 마이크 동작", False, "통화가 연결되지 않음")
+        expect("잠금 화면에서 받아도 마이크 동작", False, "통화가 연결되지 않음")
+        return await end_call(peer)
     await run(screenshot, "locked-call")
     state = await sample(peer, 10)
     expect("잠금 화면에서 받아도 마이크 동작", carried(state), state)
@@ -282,7 +290,7 @@ async def check_denied_mic(peer):
     tapped = await tap("응답")
     await asyncio.sleep(10)
     state = {"pid_before": before, "pid_after": await run(pid), "tapped": tapped,
-             "accepted": peer.accepted - accepted, "service_types": hex(await run(service_types)),
+             "accepted": peer.accepted - accepted, "service_types": await run(service_types),
              "crashes": (await run(crashes))[:5]}
     expect("마이크 권한이 없어도 앱이 종료되지 않음",
            before and before == state["pid_after"] and state["accepted"] == 1 and not state["crashes"], state)
