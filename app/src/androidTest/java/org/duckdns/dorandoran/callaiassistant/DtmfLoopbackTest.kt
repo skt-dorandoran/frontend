@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.duckdns.dorandoran.callaiassistant.webrtc.CustomAudioDeviceModule
 import org.duckdns.dorandoran.callaiassistant.webrtc.TtsMixerState
 import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcManager
+import org.duckdns.dorandoran.callaiassistant.webrtc.withoutNarrowbandDtmf
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -62,10 +63,10 @@ class DtmfLoopbackTest {
 
         val offer = create { caller.createOffer(it, MediaConstraints()) }
         set { caller.setLocalDescription(it, offer) }
-        set { callee.setRemoteDescription(it, offer) }
+        set { callee.setRemoteDescription(it, asReceived(offer)) }
         val answer = create { callee.createAnswer(it, MediaConstraints()) }
         set { callee.setLocalDescription(it, answer) }
-        set { caller.setRemoteDescription(it, answer) }
+        set { caller.setRemoteDescription(it, asReceived(answer)) }
         assertTrue("연결되지 않음", connected.await(30, TimeUnit.SECONDS))
         SystemClock.sleep(1_000)
     }
@@ -95,11 +96,15 @@ class DtmfLoopbackTest {
         assertTrue("DTMF를 보낼 수 없음", dtmf.canInsertDtmf())
         // 앱처럼 한 번호가 끝난 뒤 다음 번호를 보낸다.
         digits.forEach {
+            Log.i("DtmfLoopbackTest", "insert $it at=${SystemClock.elapsedRealtime()}")
             assertTrue(dtmf.insertDtmf(it.toString(), WebRtcManager.DTMF_TONE_MS, WebRtcManager.DTMF_GAP_MS))
-            SystemClock.sleep(210)
+            SystemClock.sleep((WebRtcManager.DTMF_TONE_MS + WebRtcManager.DTMF_GAP_MS).toLong())
         }
         SystemClock.sleep(1_500)
-        Log.i("DtmfLoopbackTest", "sent=$digits heard=${received.digits} frames=${received.frames}")
+        Log.i("DtmfLoopbackTest", "sent=$digits heard=${received.digits} ms=${received.lengths} frames=${received.frames}")
+        if (digits != received.digits) {
+            received.timeline.chunked(3000).forEach { Log.i("DtmfLoopbackTest", "timeline $it") }
+        }
         assertTrue("받은 음성이 없음", received.frames > 0)
         assertEquals(digits, received.digits)
     }
@@ -122,6 +127,9 @@ class DtmfLoopbackTest {
         override fun onDataChannel(channel: DataChannel?) = Unit
         override fun onRenegotiationNeeded() = Unit
     }
+
+    /** 앱이 상대방의 SDP를 받을 때와 같게 한다. */
+    private fun asReceived(sdp: SessionDescription) = SessionDescription(sdp.type, withoutNarrowbandDtmf(sdp.description))
 
     private fun create(call: (SdpObserver) -> Unit): SessionDescription {
         val observer = WaitingObserver()
@@ -156,16 +164,29 @@ class DtmfLoopbackTest {
         }
     }
 
-    /** 10ms마다 DTMF 두 주파수의 세기를 재고, 30ms 이상 이어진 번호를 기록한다. */
+    /**
+     * 10ms마다 DTMF 두 주파수의 세기를 재서 번호를 기록한다. 전화 교환기의 수신 기준(ITU-T Q.24)처럼
+     * 40ms 이상인 음만 번호로 보고, 10ms 이하로 끊긴 음은 하나로 본다.
+     */
     private class DtmfDetector : AudioTrackSink {
         private val heard = StringBuilder()
         private var candidate: Char? = null
         private var repeats = 0
+        private var broken = false
+        private val durations = mutableListOf<Int>()
+        private var lastDetail = ""
 
         @Volatile
         var frames = 0
             private set
+
+        /** 기록한 번호마다 음이 이어진 시간(ms). */
+        val lengths: String get() = synchronized(heard) { durations.joinToString(",") }
         val digits: String get() = synchronized(heard) { heard.toString() }
+
+        /** 받은 소리를 10ms마다 "시각:세기(dB):번호:두 음의 비율"로 적은 기록. */
+        private val log = StringBuilder()
+        val timeline: String get() = synchronized(heard) { log.toString() }
 
         override fun onData(
             data: java.nio.ByteBuffer, bitsPerSample: Int, sampleRate: Int, channels: Int, count: Int, timestampMs: Long
@@ -174,18 +195,39 @@ class DtmfLoopbackTest {
             val samples = FloatArray(count) { pcm.get(it * channels) / 32768f }
             frames++
             val digit = detect(samples, sampleRate)
-            repeats = if (digit == candidate) repeats + 1 else 1
-            candidate = digit
-            if (digit != null && repeats == 3) synchronized(heard) { heard.append(digit) }
+            synchronized(heard) { log.append(SystemClock.elapsedRealtime()).append(':').append(lastDetail).append(' ') }
+            when {
+                digit != null && digit == candidate -> {
+                    repeats++
+                    broken = false
+                }
+                candidate != null && !broken -> broken = true
+                else -> {
+                    candidate = digit
+                    repeats = 1
+                    broken = false
+                }
+            }
+            if (candidate == null || repeats < 4) return
+            synchronized(heard) {
+                if (repeats == 4 && !broken) {
+                    heard.append(candidate)
+                    durations += 40
+                } else if (!broken) {
+                    durations[durations.lastIndex] = repeats * 10
+                }
+            }
         }
 
         private fun detect(samples: FloatArray, rate: Int): Char? {
             val energy = samples.sumOf { (it * it).toDouble() } / samples.size
+            lastDetail = "%.0f".format(10 * kotlin.math.log10(energy + 1e-10))
             if (energy < 1e-5) return null
             val low = LOW.map { power(samples, rate, it) }
             val high = HIGH.map { power(samples, rate, it) }
             val row = low.indices.maxBy { low[it] }
             val column = high.indices.maxBy { high[it] }
+            lastDetail += ":${KEYS[row][column]}:%.2f".format((low[row] + high[column]) / energy)
             // 순수한 두 음이면 두 성분의 세기 합이 전체 에너지와 비슷하다.
             return KEYS[row][column].takeIf { low[row] + high[column] > energy * 0.6 }
         }
