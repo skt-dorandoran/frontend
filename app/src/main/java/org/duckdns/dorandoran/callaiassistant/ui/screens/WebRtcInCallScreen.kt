@@ -1,6 +1,9 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
-import org.duckdns.dorandoran.callaiassistant.ui.theme.windowShortSide
+import org.duckdns.dorandoran.callaiassistant.ui.theme.tabletBubbleScale
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.LocalTextStyle
+import org.duckdns.dorandoran.callaiassistant.ui.components.WordWrapText
 import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
 import org.duckdns.dorandoran.callaiassistant.ui.theme.tabletCaptionScale
 import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
@@ -170,13 +173,7 @@ public fun MyMessageBubble(
             .clip(bubbleShape)
             .background(LocalAppColors.current.bubbleMine)
     ) {
-        Text(
-            text = message.text,
-            color = LocalAppColors.current.textBubble,
-            fontSize = (16 * textScale).sp,
-            fontWeight = textFontWeight,
-            modifier = Modifier.padding(12.dp)
-        )
+        BubbleText(message.text, LocalAppColors.current.textBubble, textScale, textFontWeight)
     }
 }
 
@@ -199,13 +196,7 @@ public fun RemoteMessageBubble(
                 clip = false
             )
     ) {
-        Text(
-            text = message.text,
-            color = LocalAppColors.current.textStrong,
-            fontSize = (16 * textScale).sp,
-            fontWeight = textFontWeight,
-            modifier = Modifier.padding(12.dp)
-        )
+        BubbleText(message.text, LocalAppColors.current.textStrong, textScale, textFontWeight)
     }
 }
 
@@ -650,7 +641,7 @@ fun WebRtcInCallScreen(
 
     val tablet = LocalTabletLayout.current
     val isSideBySide = tablet == TabletLayout.SIDE_BY_SIDE
-    val captionTextScale = textScale * LocalDensity.current.tabletCaptionScale(tablet, windowShortSide())
+    val captionTextScale = textScale * LocalDensity.current.tabletCaptionScale(tablet)
 
     Box(
         modifier = modifier
@@ -781,16 +772,16 @@ fun WebRtcInCallScreen(
                                     }
                                     // 한 줄일 때의 줄 높이로는 여러 줄 자막의 글자가 서로 붙는다.
                                     var isCaptionWrapped by remember { mutableStateOf(false) }
-                                    Text(
+                                    WordWrapText(
                                         text = lastRemoteTypedMessageText,
                                         onTextLayout = { isCaptionWrapped = it.lineCount > 1 },
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontSize = (MaterialTheme.typography.bodyMedium.fontSize.value * captionTextScale * 1.4f).sp,
-                                            lineHeight = captionLineHeight(captionTextScale) * (if (isCaptionWrapped) 1.3f else 1f)
+                                            lineHeight = captionLineHeight(captionTextScale) * (if (isCaptionWrapped) 1.3f else 1f),
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center
                                         ),
-                                        fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onBackground,
-                                        textAlign = TextAlign.Center,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     if (showAutoAiCorrectionHint) {
@@ -1251,12 +1242,12 @@ fun WebRtcInCallScreen(
                                                             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                                         )
                                                     ) {
-                                                        Text(
+                                                        WordWrapText(
                                                             text = suggestion,
-                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            style = LocalTextStyle.current.merge(MaterialTheme.typography.bodyMedium)
+                                                                .copy(textAlign = TextAlign.Center),
                                                             maxLines = if (density.largeFontScale > 1f) Int.MAX_VALUE else 2,
-                                                            overflow = TextOverflow.Ellipsis,
-                                                            textAlign = TextAlign.Center
+                                                            overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
                                                 }
@@ -1636,6 +1627,29 @@ private fun ModeLabel(text: String) {
     }
 }
 
+/** 말풍선 글. 태블릿에서는 글자를 키우고 한 줄이 길어지지 않게 폭을 제한한다. */
+@Composable
+private fun BubbleText(text: String, color: Color, textScale: Float, fontWeight: FontWeight) {
+    val tablet = LocalTabletLayout.current
+    if (tablet == TabletLayout.NONE) {
+        Text(
+            text = text,
+            color = color,
+            fontSize = (16 * textScale).sp,
+            fontWeight = fontWeight,
+            modifier = Modifier.padding(12.dp)
+        )
+    } else {
+        val size = (16 * textScale * LocalDensity.current.tabletBubbleScale(tablet)).sp
+        WordWrapText(
+            text = text,
+            style = LocalTextStyle.current.copy(fontSize = size, lineHeight = size * 1.4f, fontWeight = fontWeight),
+            color = color,
+            modifier = Modifier.widthIn(max = 440.dp).padding(horizontal = 14.dp, vertical = 12.dp)
+        )
+    }
+}
+
 @Composable
 private fun captionLineHeight(textScale: Float) =
     MaterialTheme.typography.bodyMedium.lineHeight * textScale.coerceAtLeast(1f)
@@ -1653,15 +1667,15 @@ private fun CrisisInterventionPanel(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
+        WordWrapText(
             text = remoteText.ifBlank { "네, 무엇을 도와드릴까요?" },
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontSize = (MaterialTheme.typography.bodyMedium.fontSize.value * textScale * 1.4f).sp,
-                lineHeight = captionLineHeight(textScale)
+                lineHeight = captionLineHeight(textScale) * (if (LocalTabletLayout.current == TabletLayout.NONE) 1f else 1.3f),
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
             ),
-            fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth()
         )
 

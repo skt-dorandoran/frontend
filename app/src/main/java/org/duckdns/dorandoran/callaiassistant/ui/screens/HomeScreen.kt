@@ -1,10 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant.ui.screens
 
-import kotlin.math.min
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,24 +44,19 @@ fun HomeScreen(
             }
             VerticalDivider(color = LocalAppColors.current.divider)
         }
-        BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            // 세로로 긴 큰 태블릿에서는 키패드 묶음을 조금 키워 빈 자리를 줄인다.
-            val keypadScale = if (isTablet) min(maxWidth / 330.dp, maxHeight / 900.dp).coerceIn(1f, 1.2f) else 1f
-            val density = LocalDensity.current
+        Box(modifier = Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
             if (isTablet || selectedTab == 0) {
-                CompositionLocalProvider(LocalDensity provides Density(density.density * keypadScale, density.fontScale)) {
-                    DialerScreen(
-                        onOpenCallHistory = { onSelectTab(1) },
-                        initialPhoneNumber = initialPhoneNumber,
-                        lastCalledNumber = lastCalledNumber,
-                        onCallStarted = onCallStarted,
-                        onOpenSettings = onOpenSettings,
-                        onOpenContactSearch = onOpenContactSearch,
-                        showTabs = !isTablet,
-                        onSuggestions = if (isTablet) ({ found = it }) else null,
-                        modifier = if (isTablet) Modifier.heightIn(max = 880.dp) else Modifier
-                    )
-                }
+                DialerScreen(
+                    onOpenCallHistory = { onSelectTab(1) },
+                    initialPhoneNumber = initialPhoneNumber,
+                    lastCalledNumber = lastCalledNumber,
+                    onCallStarted = onCallStarted,
+                    onOpenSettings = onOpenSettings,
+                    onOpenContactSearch = onOpenContactSearch,
+                    showTabs = !isTablet,
+                    onSuggestions = if (isTablet) ({ found = it }) else null,
+                    modifier = if (isTablet) Modifier.heightIn(max = 880.dp) else Modifier
+                )
                 banner()
             } else {
                 CallHistoryScreen(onCallNumber = onCallFromHistory, onOpenDialer = { onSelectTab(0) })

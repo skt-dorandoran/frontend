@@ -1,5 +1,8 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.tabletInputTextStyle
+import androidx.compose.material3.LocalTextStyle
+import org.duckdns.dorandoran.callaiassistant.ui.components.WordWrapText
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
@@ -117,6 +120,11 @@ fun CallTypingScreen(
     val tablet = LocalTabletLayout.current
     val isSideBySide = tablet == TabletLayout.SIDE_BY_SIDE
     val typingBodyBackground = colors.typingBackground
+    // 태블릿에서는 추천 답변, 빠른 문구, 입력칸을 같은 크기로 키운다.
+    val inputTextStyle = MaterialTheme.typography.bodyMedium.let {
+        if (tablet == TabletLayout.NONE) it else LocalDensity.current.tabletInputTextStyle(it)
+    }
+    val smallTextStyle = if (tablet == TabletLayout.NONE) MaterialTheme.typography.bodySmall else inputTextStyle
     val context = LocalContext.current
     val contactsVersion = rememberContactsVersion(context)
     val textScale = SettingsStore.getCallTextScale(context)
@@ -540,6 +548,7 @@ fun CallTypingScreen(
                         isLoading = isRefreshingAiSuggestions,
                         controlsEnabled = !isInlineKeypadVisible,
                         useGradientBorder = true,
+                        textStyle = inputTextStyle,
                         modifier = when (tablet) {
                             TabletLayout.NONE -> Modifier.fillMaxWidth(0.62f)
                             TabletLayout.STACKED -> Modifier.width(400.dp)
@@ -594,7 +603,7 @@ fun CallTypingScreen(
                                 ) {
                                     Text(
                                         text = reply,
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = smallTextStyle,
                                         color = colors.textReply,
                                         maxLines = 1
                                     )
@@ -635,7 +644,7 @@ fun CallTypingScreen(
                                 value = inputText,
                                 onValueChange = { inputText = it },
                                 maxLines = 3,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                textStyle = inputTextStyle.copy(
                                     color = MaterialTheme.colorScheme.onSurface
                                 ),
                                 modifier = Modifier
@@ -655,7 +664,7 @@ fun CallTypingScreen(
                                 if (inputText.text.isEmpty()) {
                                     Text(
                                         text = "AI가 대신 말할 내용을 입력해주세요",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = smallTextStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -759,10 +768,12 @@ private fun SuggestionButton(
     isLoading: Boolean,
     controlsEnabled: Boolean = true,
     useGradientBorder: Boolean = false,
+    textStyle: TextStyle,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val shape = RoundedCornerShape(999.dp)
+    // 태블릿에서 큰 글자로 세 줄이 되면 둥근 모서리에 글이 닿지 않게 한다. 두 줄까지는 모양이 같다.
+    val shape = RoundedCornerShape(if (LocalTabletLayout.current == TabletLayout.NONE) 999.dp else 32.dp)
     val gradientBrush = Brush.horizontalGradient(
         colors = listOf(
             Color(0xFF8B79F6),
@@ -806,11 +817,10 @@ private fun SuggestionButton(
             }
         )
     ) {
-        Text(
+        WordWrapText(
             text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Normal,
-            textAlign = TextAlign.End,
+            style = LocalTextStyle.current.merge(textStyle)
+                .copy(fontWeight = FontWeight.Normal, textAlign = TextAlign.End),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 2.5.dp)

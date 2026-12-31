@@ -665,7 +665,7 @@ internal fun ContactSuggestionList(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = match.name,
-                            maxLines = 2,
+                            maxLines = if (LocalDensity.current.largeFontScale > 1f) 3 else 2,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.textTitle
