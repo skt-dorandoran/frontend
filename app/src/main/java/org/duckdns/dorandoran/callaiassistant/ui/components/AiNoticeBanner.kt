@@ -16,11 +16,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalTabletLayout
+import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
 import org.duckdns.dorandoran.callaiassistant.auth.AiNotice
 
 /** 통화 중 자막이나 AI 기능을 쓸 수 없는 이유를 보여 준다. */
 @Composable
 fun AiNoticeBanner(notice: AiNotice, textScale: Float, modifier: Modifier = Modifier) {
+    // 태블릿에서는 글이 안쪽 요소에 있어 묶어야 화면 낭독기가 바뀐 안내를 읽는다.
+    val isTablet = LocalTabletLayout.current != TabletLayout.NONE
     WordWrapText(
         text = notice.message,
         style = LocalTextStyle.current.copy(
@@ -34,6 +38,6 @@ fun AiNoticeBanner(notice: AiNotice, textScale: Float, modifier: Modifier = Modi
             .fillMaxWidth()
             .background(LocalAppColors.current.notice, RoundedCornerShape(12.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp)
-            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+            .semantics(mergeDescendants = isTablet) { liveRegion = LiveRegionMode.Polite }
     )
 }
