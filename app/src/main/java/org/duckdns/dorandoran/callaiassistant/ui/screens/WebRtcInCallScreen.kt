@@ -662,7 +662,8 @@ fun WebRtcInCallScreen(
     val noticeGapSlack = with(noticeLayoutDensity) { if (tablet == TabletLayout.NONE) 4.dp.roundToPx() else 0 }
     val noticeOverflow =
         if (aiNotice == null || noticeHeight == 0) 0 else noticeHeight + noticeGap + captionHeight - captionArea.height
-    val noticeSqueezeLimit = with(noticeLayoutDensity) { 4.dp.roundToPx() }
+    // 휴대폰의 여백은 접은 안내와 같은 4dp까지 줄인다.
+    val noticeSqueezeLimit = with(noticeLayoutDensity) { (if (tablet == TabletLayout.NONE) 6.dp else 4.dp).roundToPx() }
     val isNoticeFolded = noticeOverflow > noticeGapSlack + 2 * noticeSqueezeLimit
     val noticeSqueeze = if (isNoticeFolded) 0 else ((noticeOverflow - noticeGapSlack).coerceAtLeast(0) + 1) / 2
     val shownNoticeGap = with(noticeLayoutDensity) {
