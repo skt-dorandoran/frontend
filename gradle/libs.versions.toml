@@ -1,5 +1,5 @@
 [versions]
-agp = "9.4.1"
+agp = "9.5.3"
 coreKtx = "1.20.0"
 okhttp = "4.12.1"
 coroutines = "1.11.0"
