@@ -247,6 +247,22 @@ async def wake_rounds(peer, repeats):
     return seconds
 
 
+async def awake_while_ringing(peer):
+    """화면 자동 꺼짐이 15초일 때 전화가 울리는 동안 2초마다 화면이 켜져 있는지 본다. 켜져 있던 표본 수를 돌려준다."""
+    await run(sh, "settings put system screen_off_timeout 15000")
+    await lock()
+    await peer.ring()
+    await asyncio.sleep(2)
+    states = []
+    for _ in range(20):
+        states.append(await run(awake))
+        await asyncio.sleep(2)
+    await run(screenshot, "ringing")
+    await run(sh, "settings put system screen_off_timeout 600000")
+    await end_call(peer)
+    return {"samples": len(states), "awake": sum(states)}
+
+
 async def check_wake(peer, sdk):
     seconds = await wake_rounds(peer, WAKE_REPEATS)
     expect("잠금 상태 수신 때 화면 켜짐", all(s is not None for s in seconds), {"seconds": seconds})
@@ -254,6 +270,7 @@ async def check_wake(peer, sdk):
         return
     await run(sh, f"appops set {PKG} USE_FULL_SCREEN_INTENT deny")
     record("전체 화면 알림이 꺼졌을 때 화면 켜짐", {"seconds": await wake_rounds(peer, WAKE_REPEATS)})
+    record("전체 화면 알림이 꺼졌을 때 울리는 동안 화면 켜짐", await awake_while_ringing(peer))
     await run(sh, f"appops set {PKG} USE_FULL_SCREEN_INTENT allow")
 
 
