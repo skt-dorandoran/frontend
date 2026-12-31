@@ -232,6 +232,7 @@ fun WebRtcInCallScreen(
     var aiCorrectionOverlayState by remember { mutableStateOf(AiCorrectionOverlayState.RECORDING) }
     var isAiCorrectionTranscribing by remember { mutableStateOf(false) }
     var aiCorrectionJob by remember { mutableStateOf<Job?>(null) }
+    var isAiCorrected by remember { mutableStateOf(true) }
     var showAutoAiCorrectionHint by remember { mutableStateOf(false) }
     val textModeLastMyBubble by viewModel.textModeLastMyBubble.collectAsState()
     val textModeLastRemoteBubble by viewModel.textModeLastRemoteBubble.collectAsState()
@@ -1026,14 +1027,15 @@ fun WebRtcInCallScreen(
                                                         tint = colors.textGuide,
                                                         modifier = Modifier.size(16.dp)
                                                     )
-                                                    Text(
-                                                        text = if (aiCorrectionOverlayState != AiCorrectionOverlayState.RECORDING) {
-                                                            "보정된 문장을 확인해주세요"
-                                                        } else {
-                                                            "지금 이렇게 말하고 있어요"
+                                                    WordWrapText(
+                                                        text = when {
+                                                            aiCorrectionOverlayState == AiCorrectionOverlayState.RECORDING -> "지금 이렇게 말하고 있어요"
+                                                            isAiCorrected -> "보정된 문장을 확인해주세요"
+                                                            else -> "보정하지 못해 받아쓴 글을 그대로 보여 드려요"
                                                         },
                                                         style = MaterialTheme.typography.labelLarge,
-                                                        color = colors.textGuide
+                                                        color = colors.textGuide,
+                                                        wrapsOnPhone = true
                                                     )
                                                 }
                                                 Spacer(modifier = Modifier.height(14.dp))
@@ -1119,13 +1121,9 @@ fun WebRtcInCallScreen(
                                                             val recording = webRtcManager.speechCapture.finish()
                                                             val heard = recording?.let { CorrectionTranscriber.transcribe(context, it) }
                                                             val textForCorrection = heard ?: rawText.trim()
-                                                            viewModel.requestAiCorrection(
-                                                                rawText = textForCorrection,
-                                                                phoneNumber = settingPhoneNumber
-                                                            ) { _ ->
-                                                                isAiCorrectionTranscribing = false
-                                                                aiCorrectionOverlayState = AiCorrectionOverlayState.READY_TO_SEND
-                                                            }
+                                                            isAiCorrected = viewModel.requestAiCorrection(textForCorrection, settingPhoneNumber)
+                                                            isAiCorrectionTranscribing = false
+                                                            aiCorrectionOverlayState = AiCorrectionOverlayState.READY_TO_SEND
                                                         }
                                                     },
                                                     modifier = Modifier
