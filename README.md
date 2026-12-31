@@ -86,13 +86,13 @@ flowchart LR
 | 항목 | 버전 |
 | --- | --- |
 | JDK | 17 |
-| Android SDK Platform | 37.1 |
+| Android SDK Platform | 37.2 |
 | Android SDK Build Tools | 36.0.0 |
 | NDK | 28.2.13676358 |
 | CMake | 3.22.1 |
 
 - 실행 기기: Android 13(API 33) 이상
-- `compileSdk` 37.1 / `targetSdk` 36
+- `compileSdk` 37.2 / `targetSdk` 36
 - Gradle은 wrapper 사용(별도 설치 불필요)
 - 저장소 용량이 큼(약 2.7GB). 앱만 빌드할 때는 아래처럼 `webrtc-build` 제외하고 clone
 
@@ -220,7 +220,7 @@ RELEASE_KEY_ALIAS=tmate
 | 라이브러리 | 버전 | 용도 |
 | --- | --- | --- |
 | Kotlin | 2.5.0 | 언어, Compose 컴파일러 |
-| Android Gradle Plugin / Gradle | 9.4.1 / 9.8.1 | 빌드 |
+| Android Gradle Plugin / Gradle | 9.5.3 / 9.9.4 | 빌드 |
 | Jetpack Compose BOM | 2026.12.00 | 화면 |
 | AndroidX Core, Activity, Lifecycle, Navigation | 1.20.0, 1.13.1, 2.11.1, 2.10.2 | 앱 기반, 화면 이동 |
 | OkHttp | 4.12.1 | HTTP, WebSocket |
