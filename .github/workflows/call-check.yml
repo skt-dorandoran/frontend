@@ -93,7 +93,12 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           mkdir -p "$ANDROID_AVD_HOME"
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
-          (yes || true) | "$tools/sdkmanager" --install emulator platform-tools "$IMAGE" > /dev/null
+          # 내려받은 파일이 가끔 깨져 있어 다시 시도한다.
+          for attempt in 1 2 3; do
+            (yes || true) | "$tools/sdkmanager" --install emulator platform-tools "$IMAGE" > /dev/null && break
+            [ "$attempt" = 3 ] && exit 1
+            sleep 10
+          done
           echo no | "$tools/avdmanager" create avd -n call -k "$IMAGE" -d pixel_6
           echo "disk.dataPartition.size=8G" >> "$ANDROID_AVD_HOME/call.avd/config.ini"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
