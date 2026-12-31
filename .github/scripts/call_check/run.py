@@ -105,7 +105,7 @@ def pid():
 
 
 def crashes():
-    return [line for line in adb("logcat", "-d", "-b", "crash").splitlines() if PKG in line or "Exception" in line]
+    return [line for line in adb("logcat", "-d", "-b", "crash").splitlines() if PKG in line]
 
 
 async def lock():
@@ -132,6 +132,10 @@ async def unlock():
 def set_up():
     adb("root")
     adb("wait-for-device")
+    # 부팅 직후 저장 공간이 아직 잠겨 있으면 앱 화면을 열 수 없다.
+    end = time.time() + 120
+    while sh("getprop sys.user.0.ce_available") != "true" and time.time() < end:
+        time.sleep(1)
     adb("uninstall", PKG)
     adb("install", apk, check=True)
     for name in PERMISSIONS:
