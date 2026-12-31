@@ -22,7 +22,6 @@ class CallAudioManager(private val context: Context) {
 
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var savedAudioMode = AudioManager.MODE_NORMAL
-    private var savedSpeakerphoneOn = false
     private var audioFocusRequest: AudioFocusRequest? = null
     private var audioFocusListener: AudioManager.OnAudioFocusChangeListener? = null
     private var isStarted = false
@@ -39,7 +38,6 @@ class CallAudioManager(private val context: Context) {
         }
         try {
             savedAudioMode = audioManager.mode
-            savedSpeakerphoneOn = audioManager.isSpeakerphoneOn
             manualSpeakerEnabled = false
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             requestAudioFocus()
@@ -60,7 +58,6 @@ class CallAudioManager(private val context: Context) {
             unregisterAudioDeviceCallback()
             abandonAudioFocus()
             clearCommunicationDevice()
-            audioManager.isSpeakerphoneOn = savedSpeakerphoneOn
             audioManager.mode = savedAudioMode
             manualSpeakerEnabled = false
             isStarted = false
@@ -127,9 +124,7 @@ class CallAudioManager(private val context: Context) {
                 earpieceDevice != null -> setCommunicationDevice(earpieceDevice, "earpiece(no-speaker-fallback)")
                 else -> {
                     clearCommunicationDevice()
-                    @Suppress("DEPRECATION")
-                    audioManager.isSpeakerphoneOn = true
-                    Log.w(TAG, "No communication devices, fallback to legacy speakerphone ON")
+                    Log.w(TAG, "No communication devices for speakerphone")
                 }
             }
             return
@@ -145,9 +140,7 @@ class CallAudioManager(private val context: Context) {
             }
             else -> {
                 clearCommunicationDevice()
-                @Suppress("DEPRECATION")
-                audioManager.isSpeakerphoneOn = false
-                Log.w(TAG, "No communication devices, fallback to legacy earpiece mode")
+                Log.w(TAG, "No communication devices, using default route")
             }
         }
     }
