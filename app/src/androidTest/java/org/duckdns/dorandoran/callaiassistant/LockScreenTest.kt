@@ -59,16 +59,18 @@ class LockScreenTest {
     @After
     fun tearDown() {
         onMain { signaling.rejectCall(call.callId) }
-        shell("input keyevent KEYCODE_WAKEUP")
-        shell("wm dismiss-keyguard")
-        SystemClock.sleep(1_500)
-        if (isLocked()) {
-            shell("input text $PIN")
-            shell("input keyevent KEYCODE_ENTER")
-        }
-        val unlocked = waitFor { !isLocked() }
         shell("locksettings clear --old $PIN")
         onMain { resumedActivities().forEach { it.finish() } }
+        // 화면을 껐다 켜야 PIN이 없어진 상태로 잠금 화면이 다시 만들어진다.
+        val keyguard = app.getSystemService(KeyguardManager::class.java)
+        val unlocked = (1..5).any {
+            shell("input keyevent KEYCODE_SLEEP")
+            SystemClock.sleep(1_000)
+            shell("input keyevent KEYCODE_WAKEUP")
+            SystemClock.sleep(1_000)
+            shell("wm dismiss-keyguard")
+            waitFor(3_000) { !keyguard.isKeyguardLocked }
+        }
         assertTrue("시험 뒤 잠금이 풀리지 않음", unlocked)
     }
 
