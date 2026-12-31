@@ -69,7 +69,11 @@ object OnDeviceWhisper {
         worker.execute { load(app) }
     }
 
-    suspend fun transcribe(context: Context, recording: SpeechRecording): Result {
+    suspend fun transcribe(
+        context: Context,
+        recording: SpeechRecording,
+        timeoutMs: Long = timeoutMs(recording.durationMs)
+    ): Result {
         if (!canUse()) return Result.Unavailable
         if (!running.compareAndSet(0, 1)) return Result.Unavailable
         val app = context.applicationContext
@@ -84,7 +88,7 @@ object OnDeviceWhisper {
                 running.set(0)
             }
         }
-        return withTimeoutOrNull(timeoutMs(recording.durationMs)) { result.await() } ?: run {
+        return withTimeoutOrNull(timeoutMs) { result.await() } ?: run {
             tooSlow = true
             Log.w(TAG, "decode timeout: audioMs=${recording.durationMs}")
             Result.TimedOut
@@ -211,7 +215,8 @@ object OnDeviceWhisper {
 
     private fun nativeHeapMb() = Debug.getNativeHeapAllocatedSize() shr 20
 
-    private const val MEMORY_FACTOR = 3
+    // 받아쓰는 동안 늘어난 메모리가 모델 파일 크기의 약 3.6배였다(안드로이드 에뮬레이터).
+    private const val MEMORY_FACTOR = 4
     private const val TAIL_PADDINGS = 1000
     private const val PADDING_SECONDS = 0
     private const val MAX_INPUT_SECONDS = 29

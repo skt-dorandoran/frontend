@@ -64,7 +64,8 @@ class OnDeviceWhisperTest {
         repeat(2) {
             OnDeviceWhisper.prepare(context)
             for ((name, text) in expected) {
-                val result = OnDeviceWhisper.transcribe(context, recording(name))
+                // 에뮬레이터는 휴대폰보다 느릴 수 있어 정확도만 보고 시간은 로그로 남긴다.
+                val result = OnDeviceWhisper.transcribe(context, recording(name), timeoutMs = 120_000)
                 assertTrue("$name: $result", result is OnDeviceWhisper.Result.Text)
                 errors += distance(text, letters((result as OnDeviceWhisper.Result.Text).text))
                 total += text.length
