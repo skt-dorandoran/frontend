@@ -97,11 +97,13 @@ class DtmfLoopbackTest {
         digits.forEach {
             Log.i("DtmfLoopbackTest", "insert $it at=${SystemClock.elapsedRealtime()}")
             assertTrue(dtmf.insertDtmf(it.toString(), WebRtcManager.DTMF_TONE_MS, WebRtcManager.DTMF_GAP_MS))
-            SystemClock.sleep(210)
+            SystemClock.sleep((WebRtcManager.DTMF_TONE_MS + WebRtcManager.DTMF_GAP_MS).toLong())
         }
         SystemClock.sleep(1_500)
-        Log.i("DtmfLoopbackTest", "sent=$digits heard=${received.digits} frames=${received.frames}")
-        received.timeline.chunked(3000).forEach { Log.i("DtmfLoopbackTest", "timeline $it") }
+        Log.i("DtmfLoopbackTest", "sent=$digits heard=${received.digits} ms=${received.lengths} frames=${received.frames}")
+        if (digits != received.digits) {
+            received.timeline.chunked(3000).forEach { Log.i("DtmfLoopbackTest", "timeline $it") }
+        }
         assertTrue("받은 음성이 없음", received.frames > 0)
         assertEquals(digits, received.digits)
     }
@@ -158,16 +160,24 @@ class DtmfLoopbackTest {
         }
     }
 
-    /** 10ms마다 DTMF 두 주파수의 세기를 재고, 30ms 이상 이어진 번호를 기록한다. */
+    /**
+     * 10ms마다 DTMF 두 주파수의 세기를 재서 번호를 기록한다. 전화 교환기의 수신 기준(ITU-T Q.24)처럼
+     * 40ms 이상인 음만 번호로 보고, 10ms 이하로 끊긴 음은 하나로 본다.
+     */
     private class DtmfDetector : AudioTrackSink {
         private val heard = StringBuilder()
         private var candidate: Char? = null
         private var repeats = 0
+        private var broken = false
+        private val durations = mutableListOf<Int>()
         private var lastDetail = ""
 
         @Volatile
         var frames = 0
             private set
+
+        /** 기록한 번호마다 음이 이어진 시간(ms). */
+        val lengths: String get() = synchronized(heard) { durations.joinToString(",") }
         val digits: String get() = synchronized(heard) { heard.toString() }
 
         /** 받은 소리를 10ms마다 "시각:세기(dB):번호:두 음의 비율"로 적은 기록. */
@@ -182,9 +192,27 @@ class DtmfLoopbackTest {
             frames++
             val digit = detect(samples, sampleRate)
             synchronized(heard) { log.append(SystemClock.elapsedRealtime()).append(':').append(lastDetail).append(' ') }
-            repeats = if (digit == candidate) repeats + 1 else 1
-            candidate = digit
-            if (digit != null && repeats == 3) synchronized(heard) { heard.append(digit) }
+            when {
+                digit != null && digit == candidate -> {
+                    repeats++
+                    broken = false
+                }
+                candidate != null && !broken -> broken = true
+                else -> {
+                    candidate = digit
+                    repeats = 1
+                    broken = false
+                }
+            }
+            if (candidate == null || repeats < 4) return
+            synchronized(heard) {
+                if (repeats == 4 && !broken) {
+                    heard.append(candidate)
+                    durations += 40
+                } else if (!broken) {
+                    durations[durations.lastIndex] = repeats * 10
+                }
+            }
         }
 
         private fun detect(samples: FloatArray, rate: Int): Char? {

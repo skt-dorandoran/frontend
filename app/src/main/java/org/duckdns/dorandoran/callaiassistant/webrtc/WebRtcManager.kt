@@ -52,7 +52,8 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
 
     companion object {
         private const val TAG = "WebRtcManager"
-        const val DTMF_TONE_MS = 140
+        /** WebRTC는 음이 시작되고 60ms쯤 뒤에 첫 패킷을 보내고, 받는 쪽은 지난 부분을 들려주지 않는다. 그만큼 길게 보낸다. */
+        const val DTMF_TONE_MS = 200
         const val DTMF_GAP_MS = 70
     }
 
