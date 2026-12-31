@@ -37,7 +37,7 @@ private const val MAX_TABLET_SCALE = 1.3f
 
 /** 큰 태블릿의 배율. 시스템 글자를 이미 키웠으면 내용이 보일 자리를 남기려고 절반만 키운다. */
 internal fun tabletScale(width: Dp, height: Dp, fontScale: Float = 1f): Float {
-    val scale = min(min(width, height) / TabletShortSide, max(width, height) / TabletLongSide).coerceIn(1f, MAX_TABLET_SCALE)
+    val scale = min(minOf(width, height) / TabletShortSide, maxOf(width, height) / TabletLongSide).coerceIn(1f, MAX_TABLET_SCALE)
     return 1f + (scale - 1f) * (1f - 0.5f * (fontScale - 1f).coerceIn(0f, 1f))
 }
 

@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import org.duckdns.dorandoran.callaiassistant.ui.components.WordWrapText
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalInDetailPane
 import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalTabletLayout
@@ -246,14 +247,14 @@ private fun SettingsContent(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 // [수정됨] 설명 텍스트: 슬라이더 값에 따라 크기(previewFontSize)가 변경됨
-                Text(
+                WordWrapText(
                     text = "통화 중 입력하는 텍스트를 보기 편한 크기로 설정해요",
                     style = MaterialTheme.typography.bodyMedium.copy(
                         color = LocalAppColors.current.textDescription,
                         fontSize = previewFontSize, // 동적 폰트 크기 적용
-                        fontWeight = FontWeight.Normal
-                    ),
-                    lineHeight = previewLineHeight
+                        fontWeight = FontWeight.Normal,
+                        lineHeight = previewLineHeight
+                    )
                 )
 
                 Spacer(modifier = Modifier.height(14.dp))
