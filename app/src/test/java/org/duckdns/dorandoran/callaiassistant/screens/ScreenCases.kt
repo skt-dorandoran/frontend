@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Composer
 import androidx.compose.runtime.currentComposer
@@ -133,10 +134,12 @@ val screenCases = listOf(
     ScreenCase("access-code", AccessCodeActivity::class.java),
     ScreenCase("dialer", content = { DialerScreen() }),
     ScreenCase("dialer-number", content = { DialerScreen(initialPhoneNumber = NUMBER, lastCalledNumber = NUMBER) }),
-    ScreenCase("history-empty", content = { CallHistoryScreen() }),
+    ScreenCase("history-empty", content = { MainScaffold { CallHistoryScreen(modifier = it) } }),
     ScreenCase("history-items", content = {
-        androidx.compose.foundation.layout.Column {
-            historyItems.forEach { CallHistoryItem(call = it, onClick = {}) }
+        MainScaffold {
+            androidx.compose.foundation.layout.Column(it) {
+                historyItems.forEach { item -> CallHistoryItem(call = item, onClick = {}) }
+            }
         }
     }),
     ScreenCase("incoming", hidesNavigationBar = true, content = {
@@ -193,3 +196,11 @@ val screenCases = listOf(
         prepare = saveReplies, content = { Typing() }
     )
 )
+
+/** 메인 화면의 바탕. 최근 기록은 배경과 글자색을 여기서 받는다. */
+@Composable
+private fun MainScaffold(content: @Composable (androidx.compose.ui.Modifier) -> Unit) {
+    androidx.compose.material3.Scaffold(
+        containerColor = org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors.current.background
+    ) { padding -> content(androidx.compose.ui.Modifier.padding(padding)) }
+}
