@@ -70,28 +70,11 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     private var remoteSttRecentRms: Float = 0f
     @Volatile
     private var remoteSpeechHoldUntilMs: Long = 0L
-    @Volatile
-    private var localSilenceDetectedAtMs: Long = 0L
-    @Volatile
-    private var remoteSilenceDetectedAtMs: Long = 0L
-    @Volatile
-    private var localLastSilenceDurationSec: Double = 0.0
-    @Volatile
-    private var remoteLastSilenceDurationSec: Double = 0.0
-    @Volatile
-    private var interventionSuppressedUntilMs: Long = 0L
-    @Volatile
-    private var interventionPlaybackActive: Boolean = false
-    @Volatile
-    private var lastInterventionTriggeredAtMs: Long = 0L
+    private val silenceGate = SilenceInterventionGate()
 
     private val _isRemoteSpeaking = MutableStateFlow(false)
     val isRemoteSpeaking: StateFlow<Boolean> = _isRemoteSpeaking.asStateFlow()
 
-    // 로컬/원격 WS의 이벤트 타이밍 차이를 흡수하기 위해 여유를 넓힌다.
-    private val dualSilenceSyncWindowMs = 4500L
-    private val interventionMinIntervalMs = 2500L
-    private val interventionCooldownAfterPlaybackMs = 3200L
     private val audioManager by lazy { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     @Volatile
     private var speakerphoneRouteHint: Boolean = false
@@ -167,11 +150,10 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                         if (SettingsStore.isComprehensionAutoAiCorrectionEnabled(context)) {
                             viewModel.onComprehensionAlert()
                         }
-                        triggerInterventionIfAllowed(
-                            source = "comprehension",
-                            fallbackSilenceDurationSec = 0.0,
-                            viewModel = viewModel
-                        )
+                        refreshRemoteSpeakingState()
+                        if (silenceGate.onComprehensionAlert(_isRemoteSpeaking.value)) {
+                            viewModel.onSilenceDetected(0.0)
+                        }
                     }
                 },
                 onError = { err -> Log.e(TAG, "Remote STT error: $err") }
@@ -203,8 +185,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         _remoteAudioLevel.value = 0f
         remoteSpeechHoldUntilMs = 0L
         _isRemoteSpeaking.value = false
-        remoteSilenceDetectedAtMs = 0L
-        remoteLastSilenceDurationSec = 0.0
+        silenceGate.resetRemote()
     }
 
     fun startLocalStt(context: Context, viewModel: org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel) {
@@ -228,7 +209,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                     }
                 },
                 onSilenceDetected = { duration ->
-                    onLocalSilenceDetected(duration, viewModel)
+                    silenceGate.onLocalSilence(duration)?.let(viewModel::onSilenceDetected)
                 },
                 onError = { err -> Log.e(TAG, "Local STT error: $err") }
             )
@@ -270,11 +251,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         localTxEchoSuppressed = false
         localTxEchoSuppressHoldUntilMs = 0L
         micTransmitControl.setEchoSuppressed(false)
-        localSilenceDetectedAtMs = 0L
-        localLastSilenceDurationSec = 0.0
-        interventionSuppressedUntilMs = 0L
-        interventionPlaybackActive = false
-        lastInterventionTriggeredAtMs = 0L
+        silenceGate.resetLocal()
     }
 
     private fun createRemoteAudioSink(): AudioTrackSink {
@@ -370,81 +347,19 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         }
     }
 
-    private fun onLocalSilenceDetected(
-        durationSec: Double,
-        viewModel: org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel
-    ) {
-        localSilenceDetectedAtMs = System.currentTimeMillis()
-        localLastSilenceDurationSec = durationSec
-        maybeTriggerDualSilenceIntervention(viewModel)
-    }
-
     private fun onRemoteSilenceDetected(
         durationSec: Double,
         viewModel: org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel
     ) {
-        remoteSilenceDetectedAtMs = System.currentTimeMillis()
-        remoteLastSilenceDurationSec = durationSec
         // 서버가 원격 무음을 확정했으면 휴리스틱 발화 상태는 즉시 해제한다.
         remoteSpeechHoldUntilMs = 0L
         refreshRemoteSpeakingState()
-        maybeTriggerDualSilenceIntervention(viewModel)
+        silenceGate.onRemoteSilence(durationSec, textCallModeActive)?.let(viewModel::onSilenceDetected)
     }
 
-    private fun maybeTriggerDualSilenceIntervention(
-        viewModel: org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel
-    ) {
-        val now = System.currentTimeMillis()
-        if (localSilenceDetectedAtMs <= 0L || remoteSilenceDetectedAtMs <= 0L) return
-        val delta = kotlin.math.abs(localSilenceDetectedAtMs - remoteSilenceDetectedAtMs)
-        val bothRecent = now - localSilenceDetectedAtMs <= dualSilenceSyncWindowMs &&
-            now - remoteSilenceDetectedAtMs <= dualSilenceSyncWindowMs
-        if (!bothRecent || delta > dualSilenceSyncWindowMs) return
-        val mergedDuration = maxOf(localLastSilenceDurationSec, remoteLastSilenceDurationSec)
-        triggerInterventionIfAllowed(
-            source = "dual_silence",
-            fallbackSilenceDurationSec = mergedDuration,
-            viewModel = viewModel
-        )
-    }
+    fun markInterventionPlaybackStarted() = silenceGate.onPlaybackStarted()
 
-    private fun triggerInterventionIfAllowed(
-        source: String,
-        fallbackSilenceDurationSec: Double,
-        viewModel: org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel
-    ) {
-        val now = System.currentTimeMillis()
-        refreshRemoteSpeakingState(now)
-
-        val isWithinSuppression = now < interventionSuppressedUntilMs
-        val intervalBlocked = now - lastInterventionTriggeredAtMs < interventionMinIntervalMs
-        val remoteSpeaking = _isRemoteSpeaking.value
-        val shouldBlockByRemoteSpeaking = source != "dual_silence" && remoteSpeaking
-        if (interventionPlaybackActive || isWithinSuppression || intervalBlocked || shouldBlockByRemoteSpeaking) {
-            log(
-                "Intervention blocked source=$source " +
-                "playbackActive=$interventionPlaybackActive suppressed=$isWithinSuppression " +
-                    "intervalBlocked=$intervalBlocked remoteSpeaking=$remoteSpeaking"
-            )
-            return
-        }
-
-        lastInterventionTriggeredAtMs = now
-        viewModel.onSilenceDetected(fallbackSilenceDurationSec)
-    }
-
-    fun markInterventionPlaybackStarted() {
-        interventionPlaybackActive = true
-        interventionSuppressedUntilMs = System.currentTimeMillis() + interventionCooldownAfterPlaybackMs
-    }
-
-    fun markInterventionPlaybackFinished() {
-        interventionPlaybackActive = false
-        interventionSuppressedUntilMs = System.currentTimeMillis() + interventionCooldownAfterPlaybackMs
-        // 개입 TTS 직후에는 무음 카운트를 새로 시작하도록 최근 이벤트를 비운다.
-        localSilenceDetectedAtMs = 0L
-        remoteSilenceDetectedAtMs = 0L
-    }
+    fun markInterventionPlaybackFinished() = silenceGate.onPlaybackFinished()
 
     private fun buildSttCallId(suffix: String): String {
         val base = (currentCallId ?: lastKnownCallId)?.trim().orEmpty()
