@@ -100,6 +100,12 @@ def recordings():
     return [line.strip() for line in text.splitlines() if f"uid:{uid} " in line and "source client=" in line]
 
 
+def voice_route():
+    """통화 소리가 나가는 장치. 예: earpiece, speaker"""
+    m = re.search(r"- STREAM_VOICE_CALL:.*?Devices: (\S+)", sh("dumpsys audio"), re.S)
+    return m[1].split("(")[0] if m else "unknown"
+
+
 def pid():
     return sh(f"pidof {PKG}")
 
@@ -294,6 +300,43 @@ async def check_locked_answer(peer):
     await end_call(peer)
 
 
+async def toggle_speaker(label):
+    """스피커 버튼을 두 번 눌러 처음, 켠 뒤, 끈 뒤의 소리 장치를 돌려준다."""
+    routes = [await run(voice_route)]
+    for _ in range(2):
+        if not await tap(label):
+            return routes
+        await asyncio.sleep(3)
+        routes.append(await run(voice_route))
+    return routes
+
+
+async def check_speaker(peer):
+    await unlock()
+    await open_app(peer)
+    await peer.ring()
+    if await answer(peer, "speaker"):
+        routes = await toggle_speaker("스피커")
+        expect("인터넷 통화 스피커 전환", routes == ["earpiece", "speaker", "earpiece"], routes)
+    else:
+        expect("인터넷 통화 스피커 전환", False, "통화가 연결되지 않음")
+    await end_call(peer)
+
+    await run(sh, f"cmd role add-role-holder android.app.role.DIALER {PKG}")
+    await run(adb, "emu", "gsm", "call", "5550100")
+    await asyncio.sleep(5)
+    if await tap("통화 받기"):
+        await asyncio.sleep(4)
+        routes = await toggle_speaker("스피커폰")
+        await run(screenshot, "phone-call")
+        expect("일반 전화 스피커 전환", routes == ["earpiece", "speaker", "earpiece"], routes)
+    else:
+        expect("일반 전화 스피커 전환", False, "전화를 받지 못함")
+    await run(adb, "emu", "gsm", "cancel", "5550100")
+    await asyncio.sleep(3)
+    await run(sh, f"cmd role remove-role-holder android.app.role.DIALER {PKG}")
+
+
 async def check_denied_mic(peer):
     await run(sh, f"pm revoke {PKG} android.permission.RECORD_AUDIO")
     await asyncio.sleep(2)
@@ -333,6 +376,7 @@ async def main():
         await run(sh, f"locksettings set-pin {PIN}")
         await check_wake(peer, sdk)
         await check_locked_answer(peer)
+        await check_speaker(peer)
         expect("시험 중 앱 종료 없음", not await run(crashes), (await run(crashes))[:5])
         await check_denied_mic(peer)
     finally:
