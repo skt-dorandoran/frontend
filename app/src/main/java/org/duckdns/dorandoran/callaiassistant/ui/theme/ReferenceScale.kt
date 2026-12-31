@@ -47,22 +47,25 @@ internal fun referenceDensity(base: Density, scale: Float): Density {
     return Density(base.density * scale, base.fontScale * (1f + boost * (2f - base.fontScale).coerceIn(0f, 1f)))
 }
 
-/** [content]를 412x915dp 기준 화면과 같은 비율로 그린다. 시스템 바와 키보드 여백은 픽셀로 전달되므로 실제 크기를 유지한다. */
+/**
+ * [content]를 412x915dp 기준 화면과 같은 비율로 그린다. 시스템 바와 키보드 여백은 픽셀로 전달되므로 실제 크기를 유지한다.
+ * 배율이 1이어도 같은 자리에서 그려야 접고 펼 때 통화와 입력 상태가 남는다.
+ */
 @Composable
 fun ReferenceScale(content: @Composable () -> Unit) {
     val base = LocalDensity.current
     val window = LocalWindowInfo.current.containerSize
     val scale = with(base) { referenceScale(window.width.toDp(), window.height.toDp()) }
-    if (scale == 1f) {
-        content()
-        return
-    }
     val density = remember(base, scale) { referenceDensity(base, scale) }
     val viewConfiguration = LocalViewConfiguration.current
     // 모양은 줄어도 누르는 영역은 실제 48dp를 유지한다.
     val scaledViewConfiguration = remember(viewConfiguration, scale) {
-        object : ViewConfiguration by viewConfiguration {
-            override val minimumTouchTargetSize: DpSize get() = viewConfiguration.minimumTouchTargetSize / scale
+        if (scale == 1f) {
+            viewConfiguration
+        } else {
+            object : ViewConfiguration by viewConfiguration {
+                override val minimumTouchTargetSize: DpSize get() = viewConfiguration.minimumTouchTargetSize / scale
+            }
         }
     }
     CompositionLocalProvider(
