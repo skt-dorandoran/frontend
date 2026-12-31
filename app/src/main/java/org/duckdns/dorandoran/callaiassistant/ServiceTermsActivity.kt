@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -51,6 +52,7 @@ private fun TermsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .readableWidth()
                 .statusBarsPadding()
                 .padding(24.dp),
             verticalArrangement = Arrangement.Top,

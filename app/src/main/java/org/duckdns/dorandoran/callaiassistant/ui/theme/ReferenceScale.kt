@@ -57,6 +57,7 @@ fun ReferenceScale(content: @Composable () -> Unit) {
     val window = LocalWindowInfo.current.containerSize
     val scale = with(base) { referenceScale(window.width.toDp(), window.height.toDp()) }
     val density = remember(base, scale) { referenceDensity(base, scale) }
+    val tablet = with(base) { tabletLayout(window.width.toDp(), window.height.toDp()) }
     val viewConfiguration = LocalViewConfiguration.current
     // 모양은 줄어도 누르는 영역은 실제 48dp를 유지한다.
     val scaledViewConfiguration = remember(viewConfiguration, scale) {
@@ -68,7 +69,9 @@ fun ReferenceScale(content: @Composable () -> Unit) {
             }
         }
     }
+    TabletRotation()
     CompositionLocalProvider(
+        LocalTabletLayout provides tablet,
         LocalDensity provides density,
         LocalViewConfiguration provides scaledViewConfiguration,
         content = content
@@ -80,6 +83,13 @@ fun ReferenceScale(content: @Composable () -> Unit) {
 fun windowHeight(): Dp {
     val height = LocalWindowInfo.current.containerSize.height
     return with(LocalDensity.current) { height.toDp() }
+}
+
+/** 창의 짧은 변 */
+@Composable
+fun windowShortSide(): Dp {
+    val size = LocalWindowInfo.current.containerSize
+    return with(LocalDensity.current) { min(size.width, size.height).toDp() }
 }
 
 /** 큰 글자용 배치로 바꿀지 정하는 배율. 화면을 줄이면서 생기는 보정(최대 1.17)은 큰 글자로 보지 않는다. */

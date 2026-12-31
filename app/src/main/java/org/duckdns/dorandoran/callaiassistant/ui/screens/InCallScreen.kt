@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
 import org.duckdns.dorandoran.callaiassistant.ui.theme.windowHeight
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.rememberScrollState
@@ -81,6 +82,7 @@ fun InCallScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .readableWidth()
             .then(if (needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

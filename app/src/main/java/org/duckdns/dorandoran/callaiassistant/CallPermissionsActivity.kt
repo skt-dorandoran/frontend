@@ -1,5 +1,8 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import androidx.compose.ui.platform.LocalContext
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalInDetailPane
+import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -30,105 +33,113 @@ class CallPermissionsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             CallaiassistantTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = LocalAppColors.current.background
-                ) {
-                    val context = this@CallPermissionsActivity
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding()
-                            .navigationBarsPadding()
+                CallPermissionsContent(onBack = { finish() })
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CallPermissionsContent(onBack: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = LocalAppColors.current.background
+    ) {
+        val context = LocalContext.current
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .readableWidth()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!LocalInDetailPane.current) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(24.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(
-                                onClick = { finish() },
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                    contentDescription = "뒤로가기",
-                                    tint = LocalAppColors.current.textStrong
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "통화 필수 권한",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 18.sp
-                                ),
-                                color = LocalAppColors.current.textStrong
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 24.dp)
-                        ) {
-                            PermissionRow(
-                                icon = Icons.Default.Mic,
-                                title = "마이크",
-                                description = "통화 중 음성 입력을 인식하고 전달하기 위해 필요"
-                            )
-                            PermissionRow(
-                                icon = Icons.Default.Notifications,
-                                title = "알림",
-                                description = "수신 통화 및 통화 상태 알림을 표시하기 위해 필요"
-                            )
-                            PermissionRow(
-                                icon = Icons.Default.Contacts,
-                                title = "연락처",
-                                description = "연락처 검색과 발신자 정보를 표시하기 위해 필요"
-                            )
-                            PermissionRow(
-                                icon = Icons.Default.Phone,
-                                title = "전화",
-                                description = "통화 연결과 전화 상태 확인을 위해 필요"
-                            )
-                            PermissionRow(
-                                icon = Icons.Default.History,
-                                title = "통화 기록",
-                                description = "최근 통화 기록을 표시하기 위해 필요"
-                            )
-                        }
-
-                        Button(
-                            onClick = {
-                                val intent = Intent(
-                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    Uri.fromParts("package", context.packageName, null)
-                                )
-                                context.startActivity(intent)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 16.dp)
-                                .heightIn(min = 52.dp),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LocalAppColors.current.accentPermission,
-                                contentColor = Color.White
-                            )
-                        ) {
-                            Text(
-                                text = "권한 설정 변경",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "뒤로가기",
+                            tint = LocalAppColors.current.textStrong
+                        )
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
+                Text(
+                    text = "통화 필수 권한",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 18.sp
+                    ),
+                    color = LocalAppColors.current.textStrong
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp)
+            ) {
+                PermissionRow(
+                    icon = Icons.Default.Mic,
+                    title = "마이크",
+                    description = "통화 중 음성 입력을 인식하고 전달하기 위해 필요"
+                )
+                PermissionRow(
+                    icon = Icons.Default.Notifications,
+                    title = "알림",
+                    description = "수신 통화 및 통화 상태 알림을 표시하기 위해 필요"
+                )
+                PermissionRow(
+                    icon = Icons.Default.Contacts,
+                    title = "연락처",
+                    description = "연락처 검색과 발신자 정보를 표시하기 위해 필요"
+                )
+                PermissionRow(
+                    icon = Icons.Default.Phone,
+                    title = "전화",
+                    description = "통화 연결과 전화 상태 확인을 위해 필요"
+                )
+                PermissionRow(
+                    icon = Icons.Default.History,
+                    title = "통화 기록",
+                    description = "최근 통화 기록을 표시하기 위해 필요"
+                )
+            }
+
+            Button(
+                onClick = {
+                    val intent = Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null)
+                    )
+                    context.startActivity(intent)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .heightIn(min = 52.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = LocalAppColors.current.accentPermission,
+                    contentColor = Color.White
+                )
+            ) {
+                Text(
+                    text = "권한 설정 변경",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
     }

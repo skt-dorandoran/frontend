@@ -1,5 +1,8 @@
 package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalTabletLayout
+import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import android.content.Intent
@@ -122,6 +125,7 @@ fun OnboardingPermissionsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.background)
+            .readableWidth()
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 24.dp)
@@ -136,7 +140,7 @@ fun OnboardingPermissionsScreen(
                 withStyle(style = SpanStyle(color = colors.textStrong)) { append("원활한 통화를 위해\n약관에 동의가 필요합니다") }
             },
             style = FigmaStyle.HeaderBaseStyle,
-            modifier = Modifier.width(290.dp)
+            modifier = if (LocalTabletLayout.current == TabletLayout.NONE) Modifier.width(290.dp) else Modifier.fillMaxWidth()
         )
 
         Spacer(modifier = Modifier.height(40.dp))

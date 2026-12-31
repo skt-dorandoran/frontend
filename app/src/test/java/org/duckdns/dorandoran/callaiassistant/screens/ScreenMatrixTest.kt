@@ -185,6 +185,7 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
 
     companion object {
         private val phoneSizes = setOf("320x640", "320x711", "360x640", "360x780", "393x852", "480x1067")
+        private val tabletSizes = setOf("600x960", "673x841", "800x1280", "960x600", "1280x800")
         private val scrollingScreens = setOf("settings", "history-many", "typing-many", "typing-keyboard", "one-click-keyboard")
         private val sizes = linkedMapOf(
             // 기준 화면. 다른 크기와 비교하므로 가장 먼저 그린다.
@@ -195,12 +196,14 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
             "360x780" to "w360dp-h780dp-port-%s-480dpi",
             "393x852" to "w393dp-h852dp-port-%s-440dpi",
             "480x1067" to "w480dp-h1067dp-port-%s-360dpi",
+            "600x960" to "w600dp-h960dp-port-%s-320dpi",
+            "960x600" to "w960dp-h600dp-land-%s-320dpi",
             "673x841" to "w673dp-h841dp-port-%s-420dpi",
             "800x1280" to "w800dp-h1280dp-port-%s-240dpi",
             "1280x800" to "w1280dp-h800dp-land-%s-240dpi",
             "412x400" to "w412dp-h400dp-land-%s-420dpi"
         )
-        private val darkSizes = setOf("320x640", "360x780", "412x915", "673x841", "1280x800")
+        private val darkSizes = setOf("320x640", "360x780", "412x915") + tabletSizes
 
         /** 전체 조합은 오래 걸리므로 SCREEN_MATRIX=full일 때만 돌린다. */
         @JvmStatic
@@ -213,6 +216,8 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
                         listOf(1f, 2f).map { font -> arrayOf<Any>(case.name, size, theme, font) }
                     }
                 }
+            }.filter { (screen, size) ->
+                !screen.toString().startsWith("tablet-") || size in tabletSizes
             }.filter { (_, size, theme, font) ->
                 if (full) theme == "notnight" || size in darkSizes else size == "320x640" && theme == "night" && font == 2f
             }

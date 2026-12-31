@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
 import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
@@ -102,6 +103,7 @@ private fun ContactSearchResultsContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .readableWidth()
                 .statusBarsPadding()
                 .padding(24.dp)
         ) {
