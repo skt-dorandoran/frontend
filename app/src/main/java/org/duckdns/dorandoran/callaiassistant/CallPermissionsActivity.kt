@@ -117,7 +117,8 @@ class CallPermissionsActivity : ComponentActivity() {
                                 .heightIn(min = 52.dp),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = LocalAppColors.current.accentPermission
+                                containerColor = LocalAppColors.current.accentPermission,
+                                contentColor = Color.White
                             )
                         ) {
                             Text(
