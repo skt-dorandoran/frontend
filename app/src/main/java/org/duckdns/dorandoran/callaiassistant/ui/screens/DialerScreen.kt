@@ -1,5 +1,7 @@
 package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalTabletLayout
 import org.duckdns.dorandoran.callaiassistant.ui.components.atMostRemaining
 import androidx.compose.ui.text.style.TextOverflow
 import org.duckdns.dorandoran.callaiassistant.ui.theme.largeFontScale
@@ -638,12 +640,17 @@ internal fun ContactSuggestionList(
 ) {
     if (suggestions.matches.isEmpty()) return
     val colors = LocalAppColors.current
+    // 가로에서는 높이가 낮아 추천에 자리를 더 준다. 결과 전체 보기는 스크롤하지 않아도 보이게 목록 밖에 둔다.
+    val share = if (LocalTabletLayout.current == TabletLayout.SIDE_BY_SIDE) 7 else 6
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .atMostRemaining { height -> height * 6 / 10 }
-            .verticalScroll(rememberScrollState())
+            .atMostRemaining { height -> height * share / 10 }
             .padding(start = 16.dp, end = 16.dp, top = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+    Column(
+        modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
@@ -689,6 +696,7 @@ internal fun ContactSuggestionList(
                 }
             }
         }
+    }
         if (suggestions.total > suggestions.matches.size) {
             TextButton(onClick = { onOpenContactSearch(suggestions.query) }) {
                 Text("검색 결과 ${suggestions.total}건 보기 >")
