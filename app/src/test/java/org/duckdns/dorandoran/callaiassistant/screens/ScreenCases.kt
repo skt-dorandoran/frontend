@@ -159,7 +159,7 @@ private fun InCall(
     state: WebRtcConnectionState,
     long: Boolean = false,
     number: String = NUMBER,
-    model: CallViewModel = CallViewModel(),
+    model: CallViewModel? = null,
     extra: CallViewModel.() -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -170,7 +170,7 @@ private fun InCall(
         webRtcManager = androidx.compose.runtime.remember { WebRtcManager(context.applicationContext) },
         onEndCall = {},
         enableIntroPromptPlayback = false,
-        viewModel = androidx.compose.runtime.remember { callViewModel(long, model, extra) }
+        viewModel = androidx.compose.runtime.remember { model ?: callViewModel(long, extra = extra) }
     )
 }
 
@@ -226,9 +226,8 @@ val screenCases = listOf(
     ),
     ScreenCase(
         "call-ai-correction-failed", hidesNavigationBar = true,
-        content = {
-            InCall(WebRtcConnectionState.IN_CALL, model = CallViewModel(correctSpeech = { _, _, _, _ -> null })) { correctionViewModel = this }
-        },
+        prepare = { correctionViewModel = callViewModel(false, CallViewModel(correctSpeech = { _, _, _, _ -> null })) },
+        content = { InCall(WebRtcConnectionState.IN_CALL, model = correctionViewModel) },
         act = {
             onNode(hasText("AI 보정") or hasText("AI\n보정")).performClick()
             waitForIdle()
