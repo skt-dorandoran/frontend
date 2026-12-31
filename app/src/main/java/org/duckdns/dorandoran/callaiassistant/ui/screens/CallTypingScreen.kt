@@ -1,9 +1,19 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.animation.Crossfade
+import org.duckdns.dorandoran.callaiassistant.ui.components.foldState
+import org.duckdns.dorandoran.callaiassistant.ui.components.FoldableAiNotice
 import org.duckdns.dorandoran.callaiassistant.ui.theme.largeFontScale
 import org.duckdns.dorandoran.callaiassistant.ui.theme.windowHeight
 import org.duckdns.dorandoran.callaiassistant.ui.components.FitHeightText
-import org.duckdns.dorandoran.callaiassistant.ui.components.AiNoticeLine
 import org.duckdns.dorandoran.callaiassistant.ui.theme.tabletInputTextStyle
 import androidx.compose.material3.LocalTextStyle
 import org.duckdns.dorandoran.callaiassistant.ui.components.WordWrapText
@@ -173,7 +183,27 @@ fun CallTypingScreen(
     // 큰 글자에서는 입력줄이 76dp보다 높아진다.
     var bottomBarHeight by remember { mutableStateOf(76.dp) }
     val space = typingSpace(isSideBySide)
-    var isNoticeExpanded by remember(aiNotice, space) { mutableStateOf(false) }
+    val quickReplyCount = visibleOneClickReplies.size
+    // 빠른 문구를 펼쳐 추천 답변이 가려진 동안 새 추천이 왔는지 알린다.
+    var seenSuggestions by remember { mutableStateOf(sharedSuggestions) }
+    val hidesSuggestions = space == TypingSpace.TINY && viewModel.isQuickRepliesOpened && quickReplyCount > 0
+    if (!hidesSuggestions) SideEffect { seenSuggestions = sharedSuggestions }
+    val hasNewSuggestions = hidesSuggestions && seenSuggestions != sharedSuggestions
+    val quickReplyToggle: @Composable (Modifier) -> Unit = { modifier ->
+        FoldToggle(
+            text = when {
+                hasNewSuggestions -> "새 추천 답변 ${sharedSuggestions.count { it.isNotBlank() }}개"
+                hidesSuggestions -> "추천 답변 ${sharedSuggestions.count { it.isNotBlank() }}개"
+                else -> "빠른 문구 ${quickReplyCount}개"
+            },
+            isOpened = viewModel.isQuickRepliesOpened,
+            onOpenedChange = { viewModel.isQuickRepliesOpened = it },
+            isHighlighted = hasNewSuggestions,
+            enabled = !isInlineKeypadVisible,
+            textStyle = smallTextStyle,
+            modifier = modifier
+        )
+    }
 
     DisposableEffect(webRtcManager) {
         webRtcManager.setTextCallModeActive(true)
@@ -382,7 +412,7 @@ fun CallTypingScreen(
     }
     val quickReplies: @Composable (Modifier) -> Unit = { modifier ->
         Row(
-            modifier = modifier.horizontalScroll(oneClickScrollState),
+            modifier = modifier.fadeEnd(space != TypingSpace.NORMAL && oneClickScrollState.canScrollForward).horizontalScroll(oneClickScrollState),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             visibleOneClickReplies.forEach { reply ->
@@ -470,6 +500,7 @@ fun CallTypingScreen(
                 }
             },
             actions = {
+                if (space == TypingSpace.TINY && quickReplyCount > 0) quickReplyToggle(Modifier.padding(end = 12.dp))
                 IconButton(
                     onClick = onEndCall,
                     modifier = Modifier
@@ -516,11 +547,20 @@ fun CallTypingScreen(
             aiNotice?.let {
                 when {
                     space == TypingSpace.TINY -> Unit
-                    space == TypingSpace.SHORT && !isNoticeExpanded -> AiNoticeLine(
+                    space == TypingSpace.SHORT -> FoldableAiNotice(
                         notice = it,
                         textScale = textScale,
-                        onExpand = { isNoticeExpanded = true },
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp)
+                        isOpened = viewModel.isNoticeOpened,
+                        onOpenedChange = { opened -> viewModel.isNoticeOpened = opened },
+                        modifier = Modifier
+                            .then(
+                                if (viewModel.isNoticeOpened) {
+                                    Modifier.atMostRemaining { height -> height * 4 / 10 }.verticalScroll(rememberScrollState())
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp)
                     )
                     else -> AiNoticeBanner(
                         notice = it,
@@ -583,7 +623,10 @@ fun CallTypingScreen(
                     isLoading = isRefreshingAiSuggestions,
                     controlsEnabled = !isInlineKeypadVisible,
                     textStyle = inputTextStyle,
-                    quickReplies = quickReplies,
+                    quickReplies = quickReplies.takeIf { quickReplyCount > 0 },
+                    // 큰 글자에서는 제목 옆에 문구 하나도 다 보이지 않아 접는다.
+                    quickReplyToggle = quickReplyToggle.takeIf { space == TypingSpace.SHORT && density.largeFontScale > 1f },
+                    isQuickRepliesOpened = viewModel.isQuickRepliesOpened,
                     header = suggestionHeader,
                     refreshButton = refreshButton,
                     onClick = { if (!isRefreshingAiSuggestions && it.isNotBlank()) sendMessageNow(it) },
@@ -833,13 +876,73 @@ private fun typingSpace(sideBySide: Boolean): TypingSpace {
             val visible = height - with(density) { ime.getBottom(density).toDp() }
             when {
                 visible < (if (sideBySide) 300.dp else 360.dp) -> TypingSpace.TINY
-                visible < 400.dp * (1f + 0.35f * (density.largeFontScale - 1f).coerceAtMost(1f)) -> TypingSpace.SHORT
+                // 세로에서는 안내, 대화 두 줄, 추천 답변, 입력줄이 위아래로 쌓여 자리가 더 필요하다.
+                visible < (if (sideBySide) 400.dp else 530.dp) * (1f + 0.35f * (density.largeFontScale - 1f).coerceAtMost(1f)) -> TypingSpace.SHORT
                 else -> TypingSpace.NORMAL
             }
         }
     }
     return space
 }
+
+/** 접은 항목의 이름과 개수를 보이고, 누르면 펴거나 접는다. 빠른 문구 버튼과 같은 모양이다. */
+@Composable
+private fun FoldToggle(
+    text: String,
+    isOpened: Boolean,
+    onOpenedChange: (Boolean) -> Unit,
+    isHighlighted: Boolean,
+    enabled: Boolean,
+    textStyle: TextStyle,
+    modifier: Modifier = Modifier
+) {
+    val color = if (isHighlighted) MaterialTheme.colorScheme.primary else LocalAppColors.current.textReply
+    OutlinedButton(
+        enabled = enabled,
+        onClick = { onOpenedChange(!isOpened) },
+        border = BorderStroke(1.dp, if (isHighlighted) color else LocalAppColors.current.inputBorder),
+        contentPadding = PaddingValues(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        modifier = modifier.semantics {
+            liveRegion = LiveRegionMode.Polite
+            foldState(isOpened, onOpenedChange)
+        }
+    ) {
+        Text(
+            text = text,
+            color = color,
+            fontWeight = if (isHighlighted) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            autoSize = TextAutoSize.StepBased(
+                minFontSize = (10f / LocalDensity.current.fontScale).sp,
+                maxFontSize = textStyle.fontSize,
+                stepSize = 0.5.sp
+            ),
+            style = textStyle,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        Icon(
+            imageVector = if (isOpened) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.padding(start = 2.dp).size(16.dp)
+        )
+    }
+}
+
+/** 옆으로 더 있을 때 오른쪽 끝을 흐리게 해 잘린 것처럼 보이지 않게 한다. */
+private fun Modifier.fadeEnd(isFaded: Boolean): Modifier = if (!isFaded) this else this
+    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+    .drawWithContent {
+        drawContent()
+        val fade = 24.dp.toPx()
+        drawRect(
+            brush = Brush.horizontalGradient(listOf(Color.Black, Color.Transparent), startX = size.width - fade, endX = size.width),
+            topLeft = Offset(size.width - fade, 0f),
+            size = Size(fade, size.height),
+            blendMode = BlendMode.DstIn
+        )
+    }
 
 /** 높이가 모자랄 때의 추천 답변. 두 개가 남은 높이를 나눠 쓰고, 글은 칸에 맞춰 줄인다. */
 @Composable
@@ -849,7 +952,9 @@ private fun CompactSuggestions(
     isLoading: Boolean,
     controlsEnabled: Boolean,
     textStyle: TextStyle,
-    quickReplies: @Composable (Modifier) -> Unit,
+    quickReplies: (@Composable (Modifier) -> Unit)?,
+    quickReplyToggle: (@Composable (Modifier) -> Unit)?,
+    isQuickRepliesOpened: Boolean,
     header: @Composable () -> Unit,
     refreshButton: @Composable () -> Unit,
     onClick: (String) -> Unit,
@@ -868,13 +973,24 @@ private fun CompactSuggestions(
         )
     }
     if (space == TypingSpace.TINY) {
-        Row(
-            modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            suggestions.forEach { button(it, Modifier.weight(1f)) }
-            refreshButton()
+        // 자리가 한 줄뿐이라 추천 답변과 빠른 문구를 번갈아 보인다. 바꾸는 버튼은 머리말에 있다.
+        Crossfade(
+            targetState = isQuickRepliesOpened && quickReplies != null,
+            label = "typing_replies",
+            modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+        ) { showsQuickReplies ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (showsQuickReplies) {
+                    quickReplies?.invoke(Modifier.weight(1f))
+                } else {
+                    suggestions.forEach { button(it, Modifier.weight(1f)) }
+                    refreshButton()
+                }
+            }
         }
     } else {
         Column(
@@ -882,8 +998,16 @@ private fun CompactSuggestions(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                quickReplies(Modifier.weight(1f))
-                header()
+                when {
+                    quickReplies == null -> Spacer(modifier = Modifier.weight(1f))
+                    quickReplyToggle == null -> quickReplies(Modifier.weight(1f))
+                    isQuickRepliesOpened -> {
+                        quickReplyToggle(Modifier)
+                        quickReplies(Modifier.weight(1f))
+                    }
+                    else -> Box(modifier = Modifier.weight(1f)) { quickReplyToggle(Modifier) }
+                }
+                if (quickReplyToggle == null || !isQuickRepliesOpened) header()
             }
             suggestions.forEach { button(it, Modifier.fillMaxWidth().weight(1f, fill = false)) }
         }

@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant.screens
 
+import androidx.compose.ui.test.hasStateDescription
 import org.duckdns.dorandoran.callaiassistant.ui.screens.HomeScreen
 import org.duckdns.dorandoran.callaiassistant.stt.RealtimeSttPayload
 import android.app.Activity
@@ -134,6 +135,20 @@ private fun ComposeTestRule.openSetting(title: String) {
     if (onAllNodesWithText("설정").fetchSemanticsNodes().isNotEmpty()) onNodeWithText("설정").performScrollTo()
 }
 
+private lateinit var typingViewModel: CallViewModel
+
+private const val LONG_CAPTION =
+    "이비인후과는 이번 주 목요일 오후 두 시와 금요일 오전 열 시에 자리가 있습니다. 처음 오시는 분은 신분증을 꼭 챙겨 오세요."
+
+/** 접힌 것은 글이 [text]와 정확히 같다. 누르면 펼쳐졌다고 알려야 한다. */
+private fun ComposeTestRule.openFolded(text: String) {
+    val isFolded = hasText(text) and hasStateDescription("접힘")
+    if (onAllNodes(isFolded).fetchSemanticsNodes().isEmpty()) return
+    onNode(isFolded).performClick()
+    waitForIdle()
+    check(onAllNodes(isFolded).fetchSemanticsNodes().isEmpty()) { "$text 가 펼쳐지지 않았다" }
+}
+
 private fun ComposeTestRule.waitForText(text: String) =
     waitUntil(30_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
@@ -249,6 +264,31 @@ val screenCases = listOf(
         "typing-keyboard-long", hidesNavigationBar = true, keyboardHeightDp = 260,
         prepare = saveReplies, content = { Typing(longSuggestions) }
     ),
+    // 접힌 항목이 있으면 펼친다. 자리가 넉넉해 접히지 않은 크기에서는 그대로다.
+    ScreenCase(
+        "typing-keyboard-opened", hidesNavigationBar = true, keyboardHeightDp = 260,
+        prepare = saveReplies, content = { Typing(longSuggestions) },
+        act = {
+            openFolded("빠른 문구 3개")
+            openFolded("접속 코드를 등록하지 않아 자막과 AI 기능을 쓸 수 없어요.")
+        }
+    ),
+    // 빠른 문구를 펼쳐 추천 답변이 가려진 동안 새 추천이 오면 글자로 알린다.
+    ScreenCase(
+        "typing-keyboard-new", hidesNavigationBar = true, keyboardHeightDp = 260,
+        prepare = saveReplies, content = { Typing { typingViewModel = this } },
+        act = {
+            openFolded("빠른 문구 3개")
+            longSuggestions(typingViewModel)
+            waitForIdle()
+            if (onAllNodesWithText("추천 답변 2개", substring = true).fetchSemanticsNodes().isNotEmpty()) {
+                onNodeWithText("새 추천 답변 2개").assertExists()
+            }
+        }
+    ),
+    ScreenCase("call-caption-long-opened", hidesNavigationBar = true, content = {
+        InCall(WebRtcConnectionState.IN_CALL, extra = caption(LONG_CAPTION))
+    }, act = { openFolded("접속 코드를 등록하지 않아 자막과 AI 기능을 쓸 수 없어요.") }),
     // 아래는 내용이 많거나 긴 상태
     ScreenCase("dialer-last", content = { MainScaffold { DialerScreen(modifier = it, lastCalledNumber = NUMBER) } }),
     ScreenCase(
@@ -296,7 +336,7 @@ val screenCases = listOf(
     ScreenCase("call-caption-long", hidesNavigationBar = true, content = {
         InCall(
             WebRtcConnectionState.IN_CALL,
-            extra = caption("이비인후과는 이번 주 목요일 오후 두 시와 금요일 오전 열 시에 자리가 있습니다. 처음 오시는 분은 신분증을 꼭 챙겨 오세요.")
+            extra = caption(LONG_CAPTION)
         )
     }),
     ScreenCase("typing-many", hidesNavigationBar = true, prepare = saveReplies, content = {

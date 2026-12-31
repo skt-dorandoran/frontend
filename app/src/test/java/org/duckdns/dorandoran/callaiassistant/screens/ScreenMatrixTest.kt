@@ -72,7 +72,7 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
         val problems = findProblems()
         File("build/outputs/screens/$name.txt").writeText(problems.joinToString("\n"))
         File("build/outputs/screens/$name.csv").writeText(describeNodes())
-        val hidden = if (screen.startsWith("typing-keyboard") && size in setOf("960x600", "1280x800")) hiddenReplyControls() else emptyList()
+        val hidden = if (screen in setOf("typing-keyboard", "typing-keyboard-long") && size != "412x400") hiddenReplyControls() else emptyList()
         controller.pause().stop().destroy()
 
         // 높이 400dp는 분할 화면을 살펴보려는 크기라 기록만 한다. 텍스트 통화의 종료 버튼은 3px 이하의 반올림 차이다.
@@ -203,7 +203,7 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
     companion object {
         private val phoneSizes = setOf("320x640", "320x711", "360x640", "360x780", "393x852", "480x1067")
         private val tabletSizes = setOf("600x960", "673x841", "800x1280", "960x600", "1280x800")
-        private val scrollingScreens = setOf("settings", "history-many", "typing-many", "typing-keyboard", "typing-keyboard-long", "one-click-keyboard")
+        private val scrollingScreens = setOf("settings", "history-many", "typing-many", "typing-keyboard", "typing-keyboard-long", "typing-keyboard-opened", "typing-keyboard-new", "call-caption-long-opened", "one-click-keyboard")
         private val sizes = linkedMapOf(
             // 기준 화면. 다른 크기와 비교하므로 가장 먼저 그린다.
             "412x915" to "w412dp-h915dp-port-%s-420dpi",

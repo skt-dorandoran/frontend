@@ -1,7 +1,8 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
-import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalSmallPhone
-import org.duckdns.dorandoran.callaiassistant.ui.components.AiNoticeLine
+import androidx.compose.ui.unit.IntSize
+import org.duckdns.dorandoran.callaiassistant.ui.components.NoticePadding
+import org.duckdns.dorandoran.callaiassistant.ui.components.FoldableAiNotice
 import androidx.compose.ui.layout.onSizeChanged
 import org.duckdns.dorandoran.callaiassistant.ui.theme.tabletBubbleScale
 import androidx.compose.foundation.layout.widthIn
@@ -650,6 +651,22 @@ fun WebRtcInCallScreen(
     val isSideBySide = tablet == TabletLayout.SIDE_BY_SIDE
     val captionTextScale = textScale * LocalDensity.current.tabletCaptionScale(tablet)
 
+    // 안내와 자막이 함께 들어가지 않으면 자막을 남기고 안내를 줄인다. 조금 모자라면 여백만, 많이 모자라면 한 줄로 접는다.
+    var captionArea by remember { mutableStateOf(IntSize.Zero) }
+    var captionHeight by remember { mutableStateOf(0) }
+    var noticeHeight by remember(aiNotice, captionArea.width, textScale) { mutableStateOf(0) }
+    val noticeLayoutDensity = LocalDensity.current
+    val noticeOverflow = with(noticeLayoutDensity) {
+        val gap = if (tablet == TabletLayout.NONE) 0 else 16.dp.roundToPx()
+        if (aiNotice == null || noticeHeight == 0) 0 else noticeHeight + gap + captionHeight - captionArea.height
+    }
+    val noticeSqueezeLimit = with(noticeLayoutDensity) { 4.dp.roundToPx() }
+    val isNoticeFolded = noticeOverflow > 2 * noticeSqueezeLimit
+    val noticeSqueeze = if (isNoticeFolded) 0 else (noticeOverflow.coerceAtLeast(0) + 1) / 2
+    // 접어도 자막을 가리면, 위의 큰 글자와 같은 번호를 한 번 더 적은 줄 대신 보인다.
+    val isNoticeInHeader = isNoticeFolded && !viewModel.isNoticeOpened && displayNumber == formatPhoneNumber(phoneNumber) &&
+        with(noticeLayoutDensity) { (if (tablet == TabletLayout.NONE) 26.dp else 34.dp).roundToPx() } + captionHeight > captionArea.height
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -733,15 +750,25 @@ fun WebRtcInCallScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                Text(
-                    text = formatPhoneNumber(phoneNumber),
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 15.sp * textScale
-                    ),
-                    color = secondaryTextColor,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                val headerNotice = aiNotice.takeIf { isNoticeInHeader }
+                if (headerNotice != null) {
+                    FoldableAiNotice(
+                        notice = headerNotice,
+                        textScale = textScale,
+                        isOpened = false,
+                        onOpenedChange = { viewModel.isNoticeOpened = it }
+                    )
+                } else {
+                    Text(
+                        text = formatPhoneNumber(phoneNumber),
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 15.sp * textScale
+                        ),
+                        color = secondaryTextColor,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
             }
             },
@@ -749,10 +776,11 @@ fun WebRtcInCallScreen(
             when (callScreenState) {
                 CallScreenState.MODE_SELECT -> {
                     if (isVoiceConversationMode && connectionState == WebRtcConnectionState.IN_CALL) {
-                        BoxWithConstraints(
+                        Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .padding(horizontal = if (tablet == TabletLayout.NONE) 24.dp else 40.dp),
+                                .padding(horizontal = if (tablet == TabletLayout.NONE) 24.dp else 40.dp)
+                                .onSizeChanged { captionArea = it },
                             contentAlignment = Alignment.Center
                         ) {
                             if (silenceIntervention.visible && isSilenceInterventionTtsEnabled && !isRemoteSpeaking) {
@@ -763,16 +791,11 @@ fun WebRtcInCallScreen(
                                 )
                             } else {
                                 val captionScroll = rememberScrollState()
-                                // 안내의 글이 가려질 만큼 자리가 모자라면 한 줄로 접는다. 누르면 새 자막이 올 때까지 전체를 보인다.
-                                val viewportHeight = constraints.maxHeight
-                                var isNoticeExpanded by remember(lastRemoteTypedMessageText, aiNotice) { mutableStateOf(false) }
-                                var noticeHeight by remember(aiNotice, constraints.maxWidth, textScale) { mutableStateOf(0) }
-                                var captionHeight by remember { mutableStateOf(0) }
-                                val canFoldNotice = tablet != TabletLayout.NONE || LocalSmallPhone.current
-                                val isNoticeHidden = noticeHeight + captionHeight - viewportHeight > with(LocalDensity.current) { 10.dp.roundToPx() }
-                                val isNoticeFolded = canFoldNotice && isNoticeHidden && !isNoticeExpanded
-                                LaunchedEffect(lastRemoteTypedMessageText, captionScroll.maxValue, isNoticeExpanded) {
-                                    captionScroll.scrollTo(if (isNoticeExpanded) 0 else captionScroll.maxValue)
+                                LaunchedEffect(lastRemoteTypedMessageText, captionScroll.maxValue) {
+                                    captionScroll.scrollTo(captionScroll.maxValue)
+                                }
+                                LaunchedEffect(viewModel.isNoticeOpened) {
+                                    if (viewModel.isNoticeOpened) captionScroll.scrollTo(0)
                                 }
                                 Column(
                                     modifier = Modifier
@@ -782,16 +805,26 @@ fun WebRtcInCallScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     aiNotice?.let {
-                                        if (isNoticeFolded) {
-                                            AiNoticeLine(notice = it, textScale = textScale, onExpand = { isNoticeExpanded = true })
-                                            if (tablet != TabletLayout.NONE) Spacer(modifier = Modifier.height(8.dp))
-                                        } else {
-                                            AiNoticeBanner(
-                                                notice = it,
-                                                textScale = textScale,
-                                                modifier = Modifier.onSizeChanged { size -> noticeHeight = size.height }
-                                            )
-                                            if (tablet != TabletLayout.NONE) Spacer(modifier = Modifier.height(16.dp))
+                                        when {
+                                            isNoticeInHeader -> Unit
+                                            isNoticeFolded -> {
+                                                FoldableAiNotice(
+                                                    notice = it,
+                                                    textScale = textScale,
+                                                    isOpened = viewModel.isNoticeOpened,
+                                                    onOpenedChange = { opened -> viewModel.isNoticeOpened = opened }
+                                                )
+                                                if (tablet != TabletLayout.NONE) Spacer(modifier = Modifier.height(8.dp))
+                                            }
+                                            else -> {
+                                                AiNoticeBanner(
+                                                    notice = it,
+                                                    textScale = textScale,
+                                                    modifier = Modifier.onSizeChanged { size -> noticeHeight = size.height + 2 * noticeSqueeze },
+                                                    verticalPadding = with(LocalDensity.current) { NoticePadding - noticeSqueeze.toDp() }
+                                                )
+                                                if (tablet != TabletLayout.NONE) Spacer(modifier = Modifier.height(16.dp))
+                                            }
                                         }
                                     }
                                     Column(
