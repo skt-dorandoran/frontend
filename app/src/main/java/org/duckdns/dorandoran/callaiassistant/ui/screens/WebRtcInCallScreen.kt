@@ -841,7 +841,12 @@ fun WebRtcInCallScreen(
                         } else {
                             // 자막은 화면이 낮아도 두 줄은 보이게 한다.
                             Modifier.fractionHeight(
-                                fraction = 0.825f,
+                                // 화면을 줄여 글자가 상대적으로 커지면 판 안의 빈 간격을 줄여 자막 자리를 늘린다.
+                                fraction = when {
+                                    density.fontScale == 1f || density.largeFontScale > 1f -> 0.825f
+                                    windowHeight() < 860.dp -> 0.8f
+                                    else -> 0.78f
+                                },
                                 minHeight = panelInset + controlsHeight + 27.dp +
                                     with(density) { if (largeFontScale > 1f) maxOf(48.3.dp, 44.sp.toDp()) else 48.3.dp },
                                 reserve = if (showsCaption) {

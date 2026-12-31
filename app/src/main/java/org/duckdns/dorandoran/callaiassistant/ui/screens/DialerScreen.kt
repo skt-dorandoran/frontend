@@ -159,7 +159,7 @@ fun DialerScreen(
         val isShort = room - maxOf(44.dp, numberHeight) - 60.dp < 387.dp
         val matchHeight = with(density) { if (isShort) maxOf(48.dp, 28.sp.toDp()) else maxOf(60.dp, 28.sp.toDp() + 16.dp) }
         val keypadArea = room - (if (isShort) numberHeight else maxOf(44.dp, numberHeight)) - matchHeight
-        val matchPadding = if (isShort) PaddingValues(horizontal = 12.dp) else ButtonDefaults.TextButtonContentPadding
+        val matchPadding = PaddingValues(horizontal = 12.dp, vertical = if (isShort) 0.dp else 4.dp)
         val gapScale = ((keypadArea - 228.dp) / 159.dp).coerceIn(0f, 1f)
         fun gap(normal: Dp) = 8.dp + (normal - 8.dp) * gapScale
         val gaps = gap(24.dp) + gap(18.dp) + gap(24.dp)
