@@ -1,5 +1,7 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import androidx.compose.foundation.layout.widthIn
+import org.duckdns.dorandoran.callaiassistant.ui.screens.HomeScreen
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.FlowRow
@@ -94,8 +96,6 @@ import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.auth.AuthState
 import org.duckdns.dorandoran.callaiassistant.ui.screens.AccessCodeScreen
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
-import org.duckdns.dorandoran.callaiassistant.ui.screens.CallHistoryScreen
-import org.duckdns.dorandoran.callaiassistant.ui.screens.DialerScreen
 import org.duckdns.dorandoran.callaiassistant.ui.screens.IncomingCallScreen
 import org.duckdns.dorandoran.callaiassistant.ui.navigation.CallNavHost
 import org.duckdns.dorandoran.callaiassistant.webrtc.CallAudioManager
@@ -947,31 +947,25 @@ private fun PhoneAppContent(
         modifier = Modifier.fillMaxSize(),
         containerColor = LocalAppColors.current.background
     ) { innerPadding ->
-        when (selectedTab) {
-            0 -> Box(
-                modifier = Modifier
-                    .padding(innerPadding)
-                    .fillMaxSize()
-            ) {
-                DialerScreen(
-                    onOpenCallHistory = { selectedTab = 1 },
-                    initialPhoneNumber = initialPhoneNumber,
-                    lastCalledNumber = lastCalledPhoneNumber,
-                    onCallStarted = { phoneNumber ->
-                        startOutgoingCall(phoneNumber)
-                    },
-                    onOpenSettings = {
-                        val intent = Intent(activity, SettingsActivity::class.java)
-                        activity.startActivity(intent)
-                    },
-                    onOpenContactSearch = { query ->
-                        val intent = Intent(activity, ContactSearchResultsActivity::class.java).apply {
-                            putExtra(ContactSearchResultsActivity.EXTRA_QUERY, query)
-                        }
-                        activity.startActivity(intent)
-                    },
-                    modifier = Modifier.fillMaxSize()
-                )
+        HomeScreen(
+            selectedTab = selectedTab,
+            onSelectTab = { selectedTab = it },
+            initialPhoneNumber = initialPhoneNumber,
+            lastCalledNumber = lastCalledPhoneNumber,
+            onCallStarted = { phoneNumber -> startOutgoingCall(phoneNumber) },
+            onCallFromHistory = { phoneNumber ->
+                callSignalingManager.clearIncoming()
+                startOutgoingCall(phoneNumber)
+            },
+            onOpenSettings = { activity.startActivity(Intent(activity, SettingsActivity::class.java)) },
+            onOpenContactSearch = { query ->
+                val intent = Intent(activity, ContactSearchResultsActivity::class.java).apply {
+                    putExtra(ContactSearchResultsActivity.EXTRA_QUERY, query)
+                }
+                activity.startActivity(intent)
+            },
+            modifier = Modifier.padding(innerPadding),
+            banner = {
                 if (bannerMessage != null) {
                     androidx.compose.material3.Surface(
                         tonalElevation = 2.dp,
@@ -994,15 +988,7 @@ private fun PhoneAppContent(
                     }
                 }
             }
-            1 -> CallHistoryScreen(
-                onCallNumber = { phoneNumber ->
-                    callSignalingManager.clearIncoming()
-                    startOutgoingCall(phoneNumber)
-                },
-                onOpenDialer = { selectedTab = 0 },
-                modifier = Modifier.padding(innerPadding)
-            )
-        }
+        )
     }
 }
 
@@ -1281,7 +1267,7 @@ private fun MissingPermissionsWarningScreen(
                 .padding(24.dp),
             contentAlignment = Alignment.Center
         ) {
-            Card {
+            Card(modifier = Modifier.widthIn(max = 480.dp)) {
                 Column(
                     modifier = Modifier
                         .verticalScroll(rememberScrollState())

@@ -1,5 +1,8 @@
 package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,7 +58,8 @@ import java.util.Locale
 fun CallHistoryScreen(
     onCallNumber: (String) -> Unit = {},
     modifier: Modifier = Modifier,
-    onOpenDialer: () -> Unit = {}
+    onOpenDialer: () -> Unit = {},
+    showTabs: Boolean = true
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val repository = remember { CallLogRepository(context) }
@@ -74,9 +78,13 @@ fun CallHistoryScreen(
         FontFamily.Default
     }
 
-    LaunchedEffect(Unit) {
-        callHistory = repository.getCallHistory()
-        isLoading = false
+    // 태블릿에서는 전화 기록이 늘 떠 있으므로 앱으로 돌아올 때마다 다시 읽는다.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            callHistory = repository.getCallHistory()
+            isLoading = false
+        }
     }
 
     Column(
@@ -129,69 +137,71 @@ fun CallHistoryScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        if (showTabs) {
+            Spacer(modifier = Modifier.height(16.dp))
 
-        // 하단 토글 바
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
+            // 하단 토글 바
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(47.dp)
-                    .background(color = LocalAppColors.current.tabTrack, shape = RoundedCornerShape(size = 23.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center
             ) {
-                // 최근 기록 (Active)
-                Box(
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(39.dp)
-                        .shadow(
-                            elevation = 24.dp,
-                            spotColor = Color(0x33959DA5),
-                            ambientColor = Color(0x33959DA5),
-                            shape = RoundedCornerShape(size = 23.dp)
-                        )
-                        .background(color = LocalAppColors.current.tabSelected, shape = RoundedCornerShape(size = 23.dp)),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .height(47.dp)
+                        .background(color = LocalAppColors.current.tabTrack, shape = RoundedCornerShape(size = 23.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "최근 기록",
-                        style = TextStyle(
-                            fontSize = 15.sp,
-                            fontFamily = pretendardFont,
-                            fontWeight = FontWeight(500),
-                            color = LocalAppColors.current.textTitle,
-                            textAlign = TextAlign.Center,
+                    // 최근 기록 (Active)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(39.dp)
+                            .shadow(
+                                elevation = 24.dp,
+                                spotColor = Color(0x33959DA5),
+                                ambientColor = Color(0x33959DA5),
+                                shape = RoundedCornerShape(size = 23.dp)
+                            )
+                            .background(color = LocalAppColors.current.tabSelected, shape = RoundedCornerShape(size = 23.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "최근 기록",
+                            style = TextStyle(
+                                fontSize = 15.sp,
+                                fontFamily = pretendardFont,
+                                fontWeight = FontWeight(500),
+                                color = LocalAppColors.current.textTitle,
+                                textAlign = TextAlign.Center,
+                            )
                         )
-                    )
-                }
+                    }
 
-                // 키패드 (Inactive)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(39.dp)
-                        .clip(RoundedCornerShape(23.dp))
-                        .clickable { onOpenDialer() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "키패드",
-                        style = TextStyle(
-                            fontSize = 15.sp,
-                            fontFamily = pretendardFont,
-                            fontWeight = FontWeight(500),
-                            color = LocalAppColors.current.textMuted,
-                            textAlign = TextAlign.Center,
+                    // 키패드 (Inactive)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(39.dp)
+                            .clip(RoundedCornerShape(23.dp))
+                            .clickable { onOpenDialer() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "키패드",
+                            style = TextStyle(
+                                fontSize = 15.sp,
+                                fontFamily = pretendardFont,
+                                fontWeight = FontWeight(500),
+                                color = LocalAppColors.current.textMuted,
+                                textAlign = TextAlign.Center,
+                            )
                         )
-                    )
+                    }
                 }
             }
         }

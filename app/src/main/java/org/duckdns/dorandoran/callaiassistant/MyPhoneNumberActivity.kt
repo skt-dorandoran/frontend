@@ -1,5 +1,7 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalInDetailPane
+import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
 import android.util.TypedValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -70,7 +72,7 @@ class MyPhoneNumberActivity : ComponentActivity() {
 }
 
 @Composable
-private fun MyPhoneNumberContent(onBack: () -> Unit) {
+internal fun MyPhoneNumberContent(onBack: () -> Unit) {
     val context = LocalContext.current
     val colors = LocalAppColors.current
     var inputNumber by remember { mutableStateOf(SettingsStore.getMyPhoneNumber(context)) }
@@ -88,7 +90,7 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
         onBack()
     }
 
-    BackHandler {
+    BackHandler(enabled = !LocalInDetailPane.current) {
         onBack()
     }
 
@@ -99,6 +101,7 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .readableWidth()
                 .statusBarsPadding()
                 .imePadding(),
             verticalArrangement = Arrangement.Top,
@@ -111,17 +114,19 @@ private fun MyPhoneNumberContent(onBack: () -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
-                    onClick = { onBack() },
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        contentDescription = "뒤로가기",
-                        tint = colors.textStrong
-                    )
+                if (!LocalInDetailPane.current) {
+                    IconButton(
+                        onClick = { onBack() },
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "뒤로가기",
+                            tint = colors.textStrong
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "내 번호 설정",
                     style = MaterialTheme.typography.titleMedium.copy(

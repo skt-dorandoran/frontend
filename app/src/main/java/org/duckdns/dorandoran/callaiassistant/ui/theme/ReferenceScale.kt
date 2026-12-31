@@ -57,6 +57,7 @@ fun ReferenceScale(content: @Composable () -> Unit) {
     val window = LocalWindowInfo.current.containerSize
     val scale = with(base) { referenceScale(window.width.toDp(), window.height.toDp()) }
     val density = remember(base, scale) { referenceDensity(base, scale) }
+    val tablet = with(base) { tabletLayout(window.width.toDp(), window.height.toDp()) }
     val viewConfiguration = LocalViewConfiguration.current
     // 모양은 줄어도 누르는 영역은 실제 48dp를 유지한다.
     val scaledViewConfiguration = remember(viewConfiguration, scale) {
@@ -68,7 +69,9 @@ fun ReferenceScale(content: @Composable () -> Unit) {
             }
         }
     }
+    TabletRotation()
     CompositionLocalProvider(
+        LocalTabletLayout provides tablet,
         LocalDensity provides density,
         LocalViewConfiguration provides scaledViewConfiguration,
         content = content
