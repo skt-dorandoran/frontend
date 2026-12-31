@@ -6,11 +6,10 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.asRequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import org.json.JSONObject
-import java.io.File
 import java.util.concurrent.TimeUnit
 
 object RemoteSttApi {
@@ -18,20 +17,20 @@ object RemoteSttApi {
 
     /**
      * WhisperX STT API 호출 (wav 파일 업로드)
-     * @param file 음성 파일
+     * @param wav WAV 형식의 음성
      * @return 인식된 텍스트 (null: 실패 또는 서버 주소 미설정)
      */
-    suspend fun recognize(file: File): String? = withContext(Dispatchers.IO) {
+    suspend fun recognize(wav: ByteArray): String? = withContext(Dispatchers.IO) {
         if (NetworkUrlUtil.WHISPER_X_BASE_URL.isBlank()) return@withContext null
         try {
-            Log.d(TAG, "recognize request start: size=${file.length()}")
+            Log.d(TAG, "recognize request start: size=${wav.size}")
             val client = ApiClient.plain.newBuilder()
                 .connectTimeout(3, TimeUnit.SECONDS)
                 .readTimeout(6, TimeUnit.SECONDS)
                 .writeTimeout(6, TimeUnit.SECONDS)
                 .build()
             val requestBody = MultipartBody.Builder().setType(MultipartBody.FORM)
-                .addFormDataPart("file", file.name, file.asRequestBody("audio/wav".toMediaTypeOrNull()))
+                .addFormDataPart("file", "speech.wav", wav.toRequestBody("audio/wav".toMediaTypeOrNull()))
                 .build()
             val request = Request.Builder()
                 .url("${NetworkUrlUtil.WHISPER_X_BASE_URL}/transcribe")
