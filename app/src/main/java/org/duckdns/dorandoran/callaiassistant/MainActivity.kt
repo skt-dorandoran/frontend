@@ -965,7 +965,7 @@ private fun PhoneAppContent(
                 hiddenByLock = false
             }
         }
-        Box(modifier = Modifier.fillMaxSize().background(Color.White))
+        Box(modifier = Modifier.fillMaxSize().background(LocalAppColors.current.background))
         return
     }
     Scaffold(
