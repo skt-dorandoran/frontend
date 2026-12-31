@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.duckdns.dorandoran.callaiassistant.webrtc.CustomAudioDeviceModule
 import org.duckdns.dorandoran.callaiassistant.webrtc.TtsMixerState
 import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcManager
+import org.duckdns.dorandoran.callaiassistant.webrtc.withoutNarrowbandDtmf
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -62,10 +63,10 @@ class DtmfLoopbackTest {
 
         val offer = create { caller.createOffer(it, MediaConstraints()) }
         set { caller.setLocalDescription(it, offer) }
-        set { callee.setRemoteDescription(it, offer) }
+        set { callee.setRemoteDescription(it, asReceived(offer)) }
         val answer = create { callee.createAnswer(it, MediaConstraints()) }
         set { callee.setLocalDescription(it, answer) }
-        set { caller.setRemoteDescription(it, answer) }
+        set { caller.setRemoteDescription(it, asReceived(answer)) }
         assertTrue("연결되지 않음", connected.await(30, TimeUnit.SECONDS))
         SystemClock.sleep(1_000)
     }
@@ -126,6 +127,9 @@ class DtmfLoopbackTest {
         override fun onDataChannel(channel: DataChannel?) = Unit
         override fun onRenegotiationNeeded() = Unit
     }
+
+    /** 앱이 상대방의 SDP를 받을 때와 같게 한다. */
+    private fun asReceived(sdp: SessionDescription) = SessionDescription(sdp.type, withoutNarrowbandDtmf(sdp.description))
 
     private fun create(call: (SdpObserver) -> Unit): SessionDescription {
         val observer = WaitingObserver()
