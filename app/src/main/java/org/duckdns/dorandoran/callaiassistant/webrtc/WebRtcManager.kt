@@ -70,6 +70,8 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     private var localSttHpPrevOut: Float = 0f
     private var localSttAgcGain: Float = 1f
     private var localSttStartJob: Job? = null
+    /** AI 보정에서 쓰는 내 음성. 자막용 증폭과 TTS가 섞이기 전의 소리다. */
+    val speechCapture = org.duckdns.dorandoran.callaiassistant.stt.SpeechCapture()
     @Volatile
     private var remoteSttRecentRms: Float = 0f
     @Volatile
@@ -225,6 +227,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                 CustomAudioDeviceModule.setMicSamplesListener { audioData, sampleRate, numberOfChannels, bitsPerSample ->
                     val client = localSttWsClient ?: return@setMicSamplesListener
                     if (bitsPerSample != 16 || numberOfChannels <= 0) return@setMicSamplesListener
+                    speechCapture.append(audioData, sampleRate, numberOfChannels)
                     val pcm = pcm16BytesToMonoFloat(audioData, numberOfChannels)
                     if (pcm.isEmpty()) return@setMicSamplesListener
                     val sttSampleRate = 16000
@@ -1257,6 +1260,8 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         peerConnection = null
         stopRemoteStt()
         stopLocalStt()
+        speechCapture.cancel()
+        org.duckdns.dorandoran.callaiassistant.stt.OnDeviceWhisper.release()
         detachRemoteAudioSink()
         CustomAudioDeviceModule.clearTtsQueue()
         localAudioTrack?.dispose()
