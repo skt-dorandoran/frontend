@@ -16,6 +16,7 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performTextInput
@@ -86,7 +87,7 @@ private fun MainActivityScreen(name: String, actions: Int) {
         .invoke(null, *Array<Any>(actions) { action }, composer, 0)
 }
 
-private fun callViewModel(long: Boolean, extra: CallViewModel.() -> Unit = {}) = CallViewModel().apply {
+private fun callViewModel(long: Boolean, model: CallViewModel = CallViewModel(), extra: CallViewModel.() -> Unit = {}) = model.apply {
     updateCallInfo("010-0000-0000", "010-0000-0000", "02:05")
     sendMessage("안녕하세요. 진료 예약을 하고 싶어요.", MessageOrigin.TEXT_MODE)
     addRemoteMessage("네, 어느 과로 예약해 드릴까요?")
@@ -136,6 +137,7 @@ private fun ComposeTestRule.openSetting(title: String) {
 }
 
 private lateinit var typingViewModel: CallViewModel
+private lateinit var correctionViewModel: CallViewModel
 
 private const val LONG_CAPTION =
     "이비인후과는 이번 주 목요일 오후 두 시와 금요일 오전 열 시에 자리가 있습니다. 처음 오시는 분은 신분증을 꼭 챙겨 오세요."
@@ -158,6 +160,7 @@ private fun InCall(
     long: Boolean = false,
     number: String = NUMBER,
     isReconnecting: Boolean = false,
+    model: CallViewModel? = null,
     extra: CallViewModel.() -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -168,7 +171,7 @@ private fun InCall(
         webRtcManager = androidx.compose.runtime.remember { WebRtcManager(context.applicationContext) },
         onEndCall = {},
         enableIntroPromptPlayback = false,
-        viewModel = androidx.compose.runtime.remember { callViewModel(long, extra) },
+        viewModel = androidx.compose.runtime.remember { model ?: callViewModel(long, extra = extra) },
         isReconnecting = isReconnecting
     )
 }
@@ -178,7 +181,7 @@ private fun Typing(extra: CallViewModel.() -> Unit = {}, isReconnecting: Boolean
     val context = androidx.compose.ui.platform.LocalContext.current
     CallTypingScreen(
         navController = rememberNavController(),
-        viewModel = androidx.compose.runtime.remember { callViewModel(false, extra) },
+        viewModel = androidx.compose.runtime.remember { callViewModel(false, extra = extra) },
         webRtcManager = androidx.compose.runtime.remember { WebRtcManager(context.applicationContext) },
         onEndCall = {},
         isReconnecting = isReconnecting
@@ -223,6 +226,22 @@ val screenCases = listOf(
     ScreenCase(
         "call-ai-correction", hidesNavigationBar = true, content = { InCall(WebRtcConnectionState.IN_CALL) },
         act = { onNode(hasText("AI 보정") or hasText("AI\n보정")).performClick() }
+    ),
+    ScreenCase(
+        "call-ai-correction-failed", hidesNavigationBar = true,
+        prepare = { correctionViewModel = callViewModel(false, CallViewModel(correctSpeech = { _, _, _, _ -> null })) },
+        content = { InCall(WebRtcConnectionState.IN_CALL, model = correctionViewModel) },
+        act = {
+            onNode(hasText("AI 보정") or hasText("AI\n보정")).performClick()
+            waitForIdle()
+            Thread.sleep(800) // 화면을 연 직후의 자막은 이전 말로 보고 쓰지 않는다.
+            correctionViewModel.updateMySttMessage(RealtimeSttPayload(text = "목요일 두 시로 예약할게요"), true)
+            waitForIdle()
+            onNodeWithText("보정 시작").performScrollTo().performClick()
+            waitForText("보정하지 못해") // 큰 글자에서는 뒤에 줄바꿈이 들어간다.
+            onNodeWithText("목요일 두 시로 예약할게요").assertExists()
+            onNodeWithText("보내기").assertIsEnabled()
+        }
     ),
     ScreenCase("typing", hidesNavigationBar = true, prepare = saveReplies, content = { Typing() }),
     ScreenCase("call-reconnecting", hidesNavigationBar = true, content = {

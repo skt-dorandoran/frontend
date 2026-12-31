@@ -12,7 +12,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
 import org.duckdns.dorandoran.callaiassistant.ai.AiSpeechCorrectionApi
+import org.duckdns.dorandoran.callaiassistant.ai.AiSpeechCorrectionResponse
 import org.duckdns.dorandoran.callaiassistant.ai.AiSuggestionApi
+import org.duckdns.dorandoran.callaiassistant.ai.AiSuggestionResponse
 import org.duckdns.dorandoran.callaiassistant.stt.RealtimeSttPayload
 import java.util.UUID
 
@@ -71,7 +73,12 @@ data class SilenceInterventionUiState(
     val visible: Boolean = false
 )
 
-class CallViewModel : ViewModel() {
+class CallViewModel(
+    private val correctSpeech: suspend (String, String, List<ConversationHistoryItem>, String) -> AiSpeechCorrectionResponse? =
+        AiSpeechCorrectionApi::correctSpeech,
+    private val generateResponse: suspend (String, String, List<ConversationHistoryItem>, (String?, String?) -> Unit) -> AiSuggestionResponse? =
+        AiSuggestionApi::generateResponse
+) : ViewModel() {
     companion object {
         private const val TAG = "CallViewModel"
         private val NOISE_ONLY_REGEX = Regex("^[\\p{Punct}\\s·…]+$")
@@ -255,6 +262,7 @@ class CallViewModel : ViewModel() {
     fun refreshAiSuggestions() {
         if (_isRefreshingAiSuggestions.value) return
         _isRefreshingAiSuggestions.value = true
+        val previous = listOf(_aiSuggestionTop1.value, _aiSuggestionTop2.value)
         _aiSuggestionTop1.value = ""
         _aiSuggestionTop2.value = ""
 
@@ -275,17 +283,12 @@ class CallViewModel : ViewModel() {
                     ?: recent.lastOrNull()?.text?.trim().orEmpty()
 
                 val callId = "call_${UUID.randomUUID().toString().replace("-", "").take(12)}"
-                val result = AiSuggestionApi.generateResponse(
-                    callId = callId,
-                    userSpeech = userSpeech,
-                    conversationHistory = history,
-                    onPartialResponses = { partialTop1, partialTop2 ->
-                        val top1 = partialTop1?.trim().orEmpty()
-                        val top2 = partialTop2?.trim().orEmpty()
-                        if (top1.isNotBlank()) _aiSuggestionTop1.value = top1
-                        if (top2.isNotBlank()) _aiSuggestionTop2.value = top2
-                    }
-                )
+                val result = generateResponse(callId, userSpeech, history) { partialTop1, partialTop2 ->
+                    val top1 = partialTop1?.trim().orEmpty()
+                    val top2 = partialTop2?.trim().orEmpty()
+                    if (top1.isNotBlank()) _aiSuggestionTop1.value = top1
+                    if (top2.isNotBlank()) _aiSuggestionTop2.value = top2
+                }
                 val top2 = result?.responses
                     ?.map { it.text.trim() }
                     ?.filter { it.isNotBlank() }
@@ -297,8 +300,11 @@ class CallViewModel : ViewModel() {
                     Log.d(TAG, "AI suggestions updated: count=2")
                 } else if (top2.size == 1) {
                     _aiSuggestionTop1.value = top2[0]
+                    _aiSuggestionTop2.value = previous[1]
                     Log.d(TAG, "AI suggestions updated: count=1")
                 } else {
+                    _aiSuggestionTop1.value = previous[0]
+                    _aiSuggestionTop2.value = previous[1]
                     Log.w(TAG, "AI suggestions parse result empty; keeping previous suggestions")
                 }
             } finally {
@@ -325,49 +331,29 @@ class CallViewModel : ViewModel() {
         resetAiCorrectionDraftState()
     }
 
-    fun requestAiCorrection(
-        rawText: String,
-        phoneNumber: String,
-        onCompleted: ((Boolean) -> Unit)? = null
-    ) {
-        if (_isAiCorrectionProcessing.value) return
+    /**
+     * [rawText]를 보정해 화면에 보인다. 보정하지 못하면 [rawText]를 그대로 보이고 false를 돌려준다.
+     * 부른 쪽이 취소하면 화면의 글을 바꾸지 않는다.
+     */
+    suspend fun requestAiCorrection(rawText: String, phoneNumber: String): Boolean {
         val raw = rawText.trim()
-        if (raw.isBlank()) {
-            onCompleted?.invoke(false)
-            return
-        }
+        if (_isAiCorrectionProcessing.value || raw.isBlank()) return false
         _isAiCorrectionProcessing.value = true
-        viewModelScope.launch {
-            try {
-                val recentOtherHistory = getRecentUtterances(limit = 20)
-                    .filter { it.speaker == ConversationSpeaker.REMOTE && isMeaningfulText(it.text) }
-                    .takeLast(3)
-                    .map {
-                        ConversationHistoryItem(
-                            role = "other",
-                            text = it.text.trim()
-                        )
-                    }
-                val callId = buildAiCorrectionCallId()
-                val response = AiSpeechCorrectionApi.correctSpeech(
-                    callId = callId,
-                    rawText = raw,
-                    conversationHistory = recentOtherHistory,
-                    phoneNumber = phoneNumber.filter { it.isDigit() }
-                )
-                val corrected = response?.correctedText?.trim().orEmpty()
-                if (corrected.isNotBlank()) {
-                    _aiCorrectionDraftText.value = corrected
-                    onCompleted?.invoke(true)
-                } else {
-                    onCompleted?.invoke(false)
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "requestAiCorrection failed: ${e.message}", e)
-                onCompleted?.invoke(false)
-            } finally {
-                _isAiCorrectionProcessing.value = false
-            }
+        try {
+            val recentOtherHistory = getRecentUtterances(limit = 20)
+                .filter { it.speaker == ConversationSpeaker.REMOTE && isMeaningfulText(it.text) }
+                .takeLast(3)
+                .map { ConversationHistoryItem(role = "other", text = it.text.trim()) }
+            val corrected = correctSpeech(
+                buildAiCorrectionCallId(),
+                raw,
+                recentOtherHistory,
+                phoneNumber.filter { it.isDigit() }
+            )?.correctedText?.trim().orEmpty()
+            _aiCorrectionDraftText.value = corrected.ifBlank { raw }
+            return corrected.isNotBlank()
+        } finally {
+            _isAiCorrectionProcessing.value = false
         }
     }
 
