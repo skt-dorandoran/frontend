@@ -1,5 +1,9 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.largeFontScale
+import org.duckdns.dorandoran.callaiassistant.ui.theme.windowHeight
+import org.duckdns.dorandoran.callaiassistant.ui.components.FitHeightText
+import org.duckdns.dorandoran.callaiassistant.ui.components.AiNoticeLine
 import org.duckdns.dorandoran.callaiassistant.ui.theme.tabletInputTextStyle
 import androidx.compose.material3.LocalTextStyle
 import org.duckdns.dorandoran.callaiassistant.ui.components.WordWrapText
@@ -168,6 +172,8 @@ fun CallTypingScreen(
     val density = LocalDensity.current
     // 큰 글자에서는 입력줄이 76dp보다 높아진다.
     var bottomBarHeight by remember { mutableStateOf(76.dp) }
+    val space = typingSpace(isSideBySide)
+    var isNoticeExpanded by remember(aiNotice, space) { mutableStateOf(false) }
 
     DisposableEffect(webRtcManager) {
         webRtcManager.setTextCallModeActive(true)
@@ -326,6 +332,82 @@ fun CallTypingScreen(
         }
     }
     
+    val refreshButton: @Composable () -> Unit = {
+        val refreshInfiniteTransition = rememberInfiniteTransition(label = "typing_refresh_rotation")
+        val refreshRotationAngle by refreshInfiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = -360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 800, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "typing_refresh_angle"
+        )
+        IconButton(
+            enabled = !isRefreshingAiSuggestions && !isInlineKeypadVisible,
+            onClick = { viewModel.refreshAiSuggestions() },
+            modifier = Modifier.size(22.dp)
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_redirect_refresh),
+                contentDescription = "추천 새로고침",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(12.6.dp)
+                    .rotate(if (isRefreshingAiSuggestions) refreshRotationAngle else 0f)
+            )
+        }
+    }
+    val suggestionHeader: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.padding(end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Lightbulb,
+                contentDescription = "AI 추천",
+                tint = Color(0xFFFFC107),
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = if (isSendingAiSuggestion) "AI 추천 답변 전송 중.." else "AI 추천 답변",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            refreshButton()
+        }
+    }
+    val quickReplies: @Composable (Modifier) -> Unit = { modifier ->
+        Row(
+            modifier = modifier.horizontalScroll(oneClickScrollState),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            visibleOneClickReplies.forEach { reply ->
+                OutlinedButton(
+                    enabled = !isInlineKeypadVisible,
+                    onClick = {
+                        inputText = TextFieldValue(
+                            text = reply,
+                            selection = TextRange(reply.length)
+                        )
+                    },
+                    border = BorderStroke(1.dp, colors.inputBorder),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        text = reply,
+                        style = smallTextStyle,
+                        color = colors.textReply,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -407,6 +489,7 @@ fun CallTypingScreen(
                     )
                 }
             },
+            expandedHeight = if (space == TypingSpace.TINY) 48.dp else TopAppBarDefaults.TopAppBarExpandedHeight,
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = colors.panel
             )
@@ -431,14 +514,23 @@ fun CallTypingScreen(
                 ),
             notice = {
             aiNotice?.let {
-                AiNoticeBanner(
-                    notice = it,
-                    textScale = textScale,
-                    modifier = Modifier
-                        .atMostRemaining { height -> height * 6 / 10 }
-                        .verticalScroll(rememberScrollState())
-                        .padding(start = 16.dp, end = 16.dp, top = 8.dp)
-                )
+                when {
+                    space == TypingSpace.TINY -> Unit
+                    space == TypingSpace.SHORT && !isNoticeExpanded -> AiNoticeLine(
+                        notice = it,
+                        textScale = textScale,
+                        onExpand = { isNoticeExpanded = true },
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp)
+                    )
+                    else -> AiNoticeBanner(
+                        notice = it,
+                        textScale = textScale,
+                        modifier = Modifier
+                            .atMostRemaining { height -> height * 6 / 10 }
+                            .verticalScroll(rememberScrollState())
+                            .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                    )
+                }
             }
 
             },
@@ -484,6 +576,22 @@ fun CallTypingScreen(
 
             },
             suggestions = {
+            if (space != TypingSpace.NORMAL) {
+                CompactSuggestions(
+                    suggestions = sharedSuggestions,
+                    space = space,
+                    isLoading = isRefreshingAiSuggestions,
+                    controlsEnabled = !isInlineKeypadVisible,
+                    textStyle = inputTextStyle,
+                    quickReplies = quickReplies,
+                    header = suggestionHeader,
+                    refreshButton = refreshButton,
+                    onClick = { if (!isRefreshingAiSuggestions && it.isNotBlank()) sendMessageNow(it) },
+                    modifier = Modifier
+                        .background(if (isSideBySide) colors.panel else typingBodyBackground)
+                        .alpha(if (isSideBySide && isInlineKeypadVisible) 0f else 1f)
+                )
+            } else {
             // 입력 블럭 바로 위 고정 AI 추천 답변
             Column(
                 modifier = Modifier
@@ -498,49 +606,7 @@ fun CallTypingScreen(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                val refreshInfiniteTransition = rememberInfiniteTransition(label = "typing_refresh_rotation")
-                val refreshRotationAngle by refreshInfiniteTransition.animateFloat(
-                    initialValue = 0f,
-                    targetValue = -360f,
-                    animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = 800, easing = LinearEasing),
-                        repeatMode = RepeatMode.Restart
-                    ),
-                    label = "typing_refresh_angle"
-                )
-                Row(
-                    modifier = Modifier.padding(end = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Lightbulb,
-                        contentDescription = "AI 추천",
-                        tint = Color(0xFFFFC107),
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (isSendingAiSuggestion) "AI 추천 답변 전송 중.." else "AI 추천 답변",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    IconButton(
-                        enabled = !isRefreshingAiSuggestions && !isInlineKeypadVisible,
-                        onClick = { viewModel.refreshAiSuggestions() },
-                        modifier = Modifier.size(22.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_redirect_refresh),
-                            contentDescription = "추천 새로고침",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(12.6.dp)
-                                .rotate(if (isRefreshingAiSuggestions) refreshRotationAngle else 0f)
-                        )
-                    }
-                }
+                suggestionHeader()
 
                 sharedSuggestions.forEach { suggestion ->
                     SuggestionButton(
@@ -561,6 +627,7 @@ fun CallTypingScreen(
                     )
                 }
             }
+            }
             },
             input = {
         // BottomBar (고정)
@@ -575,41 +642,14 @@ fun CallTypingScreen(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = if (space == TypingSpace.NORMAL) 12.dp else 4.dp)
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     val inputFieldBorderColor = colors.inputBorder
-                    if (visibleOneClickReplies.isNotEmpty() && !isInlineKeypadVisible) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(oneClickScrollState)
-                                .padding(bottom = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            visibleOneClickReplies.forEach { reply ->
-                                OutlinedButton(
-                                    enabled = !isInlineKeypadVisible,
-                                    onClick = {
-                                        inputText = TextFieldValue(
-                                            text = reply,
-                                            selection = TextRange(reply.length)
-                                        )
-                                    },
-                                    border = BorderStroke(1.dp, inputFieldBorderColor),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = reply,
-                                        style = smallTextStyle,
-                                        color = colors.textReply,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
+                    if (space == TypingSpace.NORMAL && visibleOneClickReplies.isNotEmpty() && !isInlineKeypadVisible) {
+                        quickReplies(Modifier.fillMaxWidth().padding(bottom = 12.dp))
                     }
 
                     // 입력창 (항상 보이도록 오버레이 밖으로 분리)
@@ -643,7 +683,11 @@ fun CallTypingScreen(
                             BasicTextField(
                                 value = inputText,
                                 onValueChange = { inputText = it },
-                                maxLines = 3,
+                                maxLines = when {
+                                    space == TypingSpace.NORMAL -> 3
+                                    density.largeFontScale > 1f -> 1
+                                    else -> 2
+                                },
                                 textStyle = inputTextStyle.copy(
                                     color = MaterialTheme.colorScheme.onSurface
                                 ),
@@ -665,6 +709,12 @@ fun CallTypingScreen(
                                     Text(
                                         text = "AI가 대신 말할 내용을 입력해주세요",
                                         style = smallTextStyle,
+                                        maxLines = if (space == TypingSpace.NORMAL) Int.MAX_VALUE else 1,
+                                        autoSize = if (space == TypingSpace.NORMAL) {
+                                            null
+                                        } else {
+                                            TextAutoSize.StepBased(minFontSize = (10f / density.fontScale).sp, maxFontSize = smallTextStyle.fontSize)
+                                        },
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -762,6 +812,84 @@ fun CallTypingScreen(
 }
 
 
+/** 머리말 아래에서 대화, 추천 답변, 입력줄이 쓸 수 있는 자리. 키보드가 열리거나 분할 화면이면 줄어든다. */
+private enum class TypingSpace {
+    NORMAL,
+
+    /** 빠른 문구와 추천 답변 제목을 한 줄로 합치고 여백을 줄인다. */
+    SHORT,
+
+    /** 추천 답변을 가로로 나란히 두고, 안내와 빠른 문구는 키보드를 닫을 때까지 숨긴다. */
+    TINY
+}
+
+@Composable
+private fun typingSpace(sideBySide: Boolean): TypingSpace {
+    val density = LocalDensity.current
+    val ime = WindowInsets.ime
+    val height = windowHeight()
+    val space by remember(density, ime, height, sideBySide) {
+        derivedStateOf {
+            val visible = height - with(density) { ime.getBottom(density).toDp() }
+            when {
+                visible < (if (sideBySide) 300.dp else 360.dp) -> TypingSpace.TINY
+                visible < 400.dp * (1f + 0.35f * (density.largeFontScale - 1f).coerceAtMost(1f)) -> TypingSpace.SHORT
+                else -> TypingSpace.NORMAL
+            }
+        }
+    }
+    return space
+}
+
+/** 높이가 모자랄 때의 추천 답변. 두 개가 남은 높이를 나눠 쓰고, 글은 칸에 맞춰 줄인다. */
+@Composable
+private fun CompactSuggestions(
+    suggestions: List<String>,
+    space: TypingSpace,
+    isLoading: Boolean,
+    controlsEnabled: Boolean,
+    textStyle: TextStyle,
+    quickReplies: @Composable (Modifier) -> Unit,
+    header: @Composable () -> Unit,
+    refreshButton: @Composable () -> Unit,
+    onClick: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val button: @Composable (String, Modifier) -> Unit = { text, buttonModifier ->
+        SuggestionButton(
+            text = text,
+            isLoading = isLoading,
+            controlsEnabled = controlsEnabled,
+            useGradientBorder = true,
+            textStyle = textStyle,
+            fitsHeight = true,
+            modifier = buttonModifier,
+            onClick = { onClick(text) }
+        )
+    }
+    if (space == TypingSpace.TINY) {
+        Row(
+            modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            suggestions.forEach { button(it, Modifier.weight(1f)) }
+            refreshButton()
+        }
+    } else {
+        Column(
+            modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                quickReplies(Modifier.weight(1f))
+                header()
+            }
+            suggestions.forEach { button(it, Modifier.fillMaxWidth().weight(1f, fill = false)) }
+        }
+    }
+}
+
 @Composable
 private fun SuggestionButton(
     text: String,
@@ -769,11 +897,12 @@ private fun SuggestionButton(
     controlsEnabled: Boolean = true,
     useGradientBorder: Boolean = false,
     textStyle: TextStyle,
+    fitsHeight: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     // 태블릿에서 큰 글자로 세 줄이 되면 둥근 모서리에 글이 닿지 않게 한다. 두 줄까지는 모양이 같다.
-    val shape = RoundedCornerShape(if (LocalTabletLayout.current == TabletLayout.NONE) 999.dp else 32.dp)
+    val shape = RoundedCornerShape(if (LocalTabletLayout.current == TabletLayout.NONE && !fitsHeight) 999.dp else 32.dp)
     val gradientBrush = Brush.horizontalGradient(
         colors = listOf(
             Color(0xFF8B79F6),
@@ -792,6 +921,7 @@ private fun SuggestionButton(
             modifier
         },
         shape = shape,
+        contentPadding = if (fitsHeight) PaddingValues(horizontal = 16.dp, vertical = 4.dp) else ButtonDefaults.ContentPadding,
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = if (isLoading) {
                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
@@ -817,6 +947,13 @@ private fun SuggestionButton(
             }
         )
     ) {
+        if (fitsHeight) {
+            FitHeightText(
+                text = text,
+                style = LocalTextStyle.current.merge(textStyle).copy(fontWeight = FontWeight.Normal, textAlign = TextAlign.End)
+            )
+            return@OutlinedButton
+        }
         WordWrapText(
             text = text,
             style = LocalTextStyle.current.merge(textStyle)

@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant.ui.theme
 
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -84,11 +85,15 @@ fun ReferenceScale(content: @Composable () -> Unit) {
     TabletRotation()
     CompositionLocalProvider(
         LocalTabletLayout provides tablet,
+        LocalSmallPhone provides (scale < 0.85f),
         LocalDensity provides density,
         LocalViewConfiguration provides scaledViewConfiguration,
         content = content
     )
 }
+
+/** 기준 화면의 85%보다 작게 줄여 그리는 휴대폰이나 분할 화면인지. 안내와 자막이 함께 들어가지 않을 수 있다. */
+val LocalSmallPhone = compositionLocalOf { false }
 
 /** 배율이 적용된 단위로 잰 창 높이 */
 @Composable

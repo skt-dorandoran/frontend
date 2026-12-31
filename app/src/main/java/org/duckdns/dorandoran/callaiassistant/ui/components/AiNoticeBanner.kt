@@ -1,5 +1,17 @@
 package org.duckdns.dorandoran.callaiassistant.ui.components
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -42,4 +54,41 @@ fun AiNoticeBanner(notice: AiNotice, textScale: Float, modifier: Modifier = Modi
             .padding(horizontal = 14.dp, vertical = 10.dp)
             .semantics(mergeDescendants = isTablet) { liveRegion = LiveRegionMode.Polite }
     )
+}
+
+/** 자리가 모자랄 때 첫 문장만 한 줄로 보여 준다. 누르면 [onExpand]로 전체를 편다. */
+@Composable
+fun AiNoticeLine(notice: AiNotice, textScale: Float, onExpand: () -> Unit, modifier: Modifier = Modifier) {
+    val color = LocalAppColors.current.textNotice
+    val fontScale = LocalDensity.current.fontScale
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(LocalAppColors.current.notice)
+            .clickable(onClickLabel = "안내 전체 보기", onClick = onExpand)
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = notice.message.substringBefore(". ").removeSuffix(".") + ".",
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            autoSize = TextAutoSize.StepBased(minFontSize = (10f / fontScale).sp, maxFontSize = 14.sp * textScale, stepSize = 0.25.sp),
+            style = LocalTextStyle.current.copy(
+                lineHeight = 20.sp / fontScale,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center
+            ),
+            color = color,
+            modifier = Modifier.weight(1f)
+        )
+        Icon(
+            imageVector = Icons.Default.KeyboardArrowDown,
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(16.dp)
+        )
+    }
 }

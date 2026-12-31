@@ -245,6 +245,10 @@ val screenCases = listOf(
         "typing-keyboard", hidesNavigationBar = true, keyboardHeightDp = 260,
         prepare = saveReplies, content = { Typing() }
     ),
+    ScreenCase(
+        "typing-keyboard-long", hidesNavigationBar = true, keyboardHeightDp = 260,
+        prepare = saveReplies, content = { Typing(longSuggestions) }
+    ),
     // 아래는 내용이 많거나 긴 상태
     ScreenCase("dialer-last", content = { MainScaffold { DialerScreen(modifier = it, lastCalledNumber = NUMBER) } }),
     ScreenCase(

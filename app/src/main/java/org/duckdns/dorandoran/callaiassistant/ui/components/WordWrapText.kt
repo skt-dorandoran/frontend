@@ -1,5 +1,10 @@
 package org.duckdns.dorandoran.callaiassistant.ui.components
 
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
@@ -52,6 +57,33 @@ fun WordWrapText(
             text = wrapped, style = style, color = color,
             maxLines = maxLines, overflow = overflow, onTextLayout = onTextLayout
         )
+    }
+}
+
+/**
+ * 주어진 높이에 다 들어갈 때까지 글자를 줄인다. 시스템 글자를 키우지 않았을 때의 [minSize]dp까지 줄여도 넘치면 스크롤한다.
+ */
+@Composable
+fun FitHeightText(text: String, style: TextStyle, modifier: Modifier = Modifier, minSize: Float = 14f) {
+    val measurer = rememberTextMeasurer()
+    val merged = LocalTextStyle.current.merge(style)
+    val smallest = minSize / LocalDensity.current.fontScale
+    BoxWithConstraints(modifier = modifier) {
+        val (width, height) = constraints.maxWidth to constraints.maxHeight
+        val (fitted, fittedStyle) = remember(text, merged, width, height, smallest, measurer) {
+            var size = merged.fontSize.value
+            while (true) {
+                val ratio = size / merged.fontSize.value
+                val candidate = merged.copy(fontSize = size.sp, lineHeight = merged.lineHeight * ratio)
+                val wrapped = measurer.wrapByWord(text, candidate, width, Int.MAX_VALUE)
+                val isFit = measurer.measure(wrapped, candidate, constraints = Constraints(maxWidth = width)).size.height <= height
+                if (isFit || size <= smallest) return@remember wrapped to candidate
+                size = (size - 1f).coerceAtLeast(smallest)
+            }
+            @Suppress("UNREACHABLE_CODE")
+            text to merged
+        }
+        Text(text = fitted, style = fittedStyle, modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()))
     }
 }
 

@@ -1,5 +1,10 @@
 package org.duckdns.dorandoran.callaiassistant.screens
 
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.ViewCompat
+import androidx.core.graphics.Insets
+import androidx.compose.ui.test.assertIsFocused
+import android.view.ViewGroup
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
 import org.duckdns.dorandoran.callaiassistant.ui.screens.HomeScreen
 import org.junit.Assert.assertEquals
@@ -56,6 +61,35 @@ class FoldStateTest {
         controller.configurationChange()
         rule.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, controller.get().requestedOrientation)
+        controller.pause().stop().destroy()
+    }
+
+    /** 가로 태블릿에서 키보드가 열려 배치가 바뀌어도 쓰던 글과 입력 초점이 남는다. */
+    @Test
+    @Config(
+        qualifiers = "w960dp-h600dp-land-xhdpi",
+        shadows = [ShadowWebRtcManager::class, ShadowTtsManager::class],
+        instrumentedPackages = [
+            "org.duckdns.dorandoran.callaiassistant.webrtc",
+            "org.duckdns.dorandoran.callaiassistant.tts"
+        ]
+    )
+    fun typedTextSurvivesOpeningKeyboard() {
+        val case = screenCases.first { it.name == "typing" }
+        val controller = Robolectric.buildActivity(case.activity).setup()
+        val activity = controller.get()
+        case.prepare(activity)
+        case.show(activity)
+        rule.waitForIdle()
+        rule.onNode(hasSetTextAction()).performTextInput("0000")
+        listOf(520, 0).forEach { keyboard ->
+            val insets = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboard)).build()
+            val content = activity.findViewById<ViewGroup>(android.R.id.content)
+            for (i in 0 until content.childCount) ViewCompat.dispatchApplyWindowInsets(content.getChildAt(i), insets)
+            rule.waitForIdle()
+            rule.onNode(hasSetTextAction()).assertTextContains("0000").assertIsFocused()
+        }
         controller.pause().stop().destroy()
     }
 

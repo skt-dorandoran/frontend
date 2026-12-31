@@ -1,5 +1,8 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalSmallPhone
+import org.duckdns.dorandoran.callaiassistant.ui.components.AiNoticeLine
+import androidx.compose.ui.layout.onSizeChanged
 import org.duckdns.dorandoran.callaiassistant.ui.theme.tabletBubbleScale
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.LocalTextStyle
@@ -746,7 +749,7 @@ fun WebRtcInCallScreen(
             when (callScreenState) {
                 CallScreenState.MODE_SELECT -> {
                     if (isVoiceConversationMode && connectionState == WebRtcConnectionState.IN_CALL) {
-                        Box(
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = if (tablet == TabletLayout.NONE) 24.dp else 40.dp),
@@ -760,8 +763,16 @@ fun WebRtcInCallScreen(
                                 )
                             } else {
                                 val captionScroll = rememberScrollState()
-                                LaunchedEffect(lastRemoteTypedMessageText, captionScroll.maxValue) {
-                                    captionScroll.scrollTo(captionScroll.maxValue)
+                                // 안내의 글이 가려질 만큼 자리가 모자라면 한 줄로 접는다. 누르면 새 자막이 올 때까지 전체를 보인다.
+                                val viewportHeight = constraints.maxHeight
+                                var isNoticeExpanded by remember(lastRemoteTypedMessageText, aiNotice) { mutableStateOf(false) }
+                                var noticeHeight by remember(aiNotice, constraints.maxWidth, textScale) { mutableStateOf(0) }
+                                var captionHeight by remember { mutableStateOf(0) }
+                                val canFoldNotice = tablet != TabletLayout.NONE || LocalSmallPhone.current
+                                val isNoticeHidden = noticeHeight + captionHeight - viewportHeight > with(LocalDensity.current) { 10.dp.roundToPx() }
+                                val isNoticeFolded = canFoldNotice && isNoticeHidden && !isNoticeExpanded
+                                LaunchedEffect(lastRemoteTypedMessageText, captionScroll.maxValue, isNoticeExpanded) {
+                                    captionScroll.scrollTo(if (isNoticeExpanded) 0 else captionScroll.maxValue)
                                 }
                                 Column(
                                     modifier = Modifier
@@ -771,9 +782,22 @@ fun WebRtcInCallScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     aiNotice?.let {
-                                        AiNoticeBanner(notice = it, textScale = textScale)
-                                        if (tablet != TabletLayout.NONE) Spacer(modifier = Modifier.height(16.dp))
+                                        if (isNoticeFolded) {
+                                            AiNoticeLine(notice = it, textScale = textScale, onExpand = { isNoticeExpanded = true })
+                                            if (tablet != TabletLayout.NONE) Spacer(modifier = Modifier.height(8.dp))
+                                        } else {
+                                            AiNoticeBanner(
+                                                notice = it,
+                                                textScale = textScale,
+                                                modifier = Modifier.onSizeChanged { size -> noticeHeight = size.height }
+                                            )
+                                            if (tablet != TabletLayout.NONE) Spacer(modifier = Modifier.height(16.dp))
+                                        }
                                     }
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().onSizeChanged { captionHeight = it.height },
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
                                     // 한 줄일 때의 줄 높이로는 여러 줄 자막의 글자가 서로 붙는다.
                                     var isCaptionWrapped by remember { mutableStateOf(false) }
                                     WordWrapText(
@@ -817,6 +841,7 @@ fun WebRtcInCallScreen(
                                                 )
                                             }
                                         }
+                                    }
                                     }
                                 }
                             }

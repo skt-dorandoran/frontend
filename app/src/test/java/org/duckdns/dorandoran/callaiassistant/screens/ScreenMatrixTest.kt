@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant.screens
 
+import androidx.compose.ui.test.SemanticsMatcher
 import android.app.Activity
 import android.content.Intent
 import android.view.ViewGroup
@@ -71,12 +72,14 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
         val problems = findProblems()
         File("build/outputs/screens/$name.txt").writeText(problems.joinToString("\n"))
         File("build/outputs/screens/$name.csv").writeText(describeNodes())
+        val hidden = if (screen.startsWith("typing-keyboard") && size in setOf("960x600", "1280x800")) hiddenReplyControls() else emptyList()
         controller.pause().stop().destroy()
 
         // 높이 400dp는 분할 화면을 살펴보려는 크기라 기록만 한다. 텍스트 통화의 종료 버튼은 3px 이하의 반올림 차이다.
         // 긴 이름은 두 줄을 넘으면 말줄임표로 끝난다.
         val broken = problems.filterNot { it.startsWith("overlap") || it == "outside,통화 종료" || it.startsWith("cut,행복가정의학과의원") }
         if (size != "412x400") assertTrue("$name: $broken", broken.isEmpty())
+        assertTrue("$name: 키보드를 열면 다 보이지 않거나 누르기 작다: $hidden", hidden.isEmpty())
         val missing = missingFromReference(name)
         assertTrue("$name: 412x915 화면에 보이던 것이 보이지 않는다: $missing", missing.isEmpty())
     }
@@ -105,6 +108,20 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
         // 긴 자막과 안내가 함께 나오면 자막을 먼저 보이고 안내는 위로 밀어 스크롤한다.
         val expected = shown(reference).filterNot { screen == "call-caption-long" && it.startsWith("접속 코드를 등록하지 않아") }
         return expected.filterNot { now.remove(it) }
+    }
+
+    /** 추천 답변 두 개, 입력칸, 보내기 버튼 중 스크롤 없이 다 보이지 않거나 누르는 높이가 48dp보다 작은 것. */
+    private fun hiddenReplyControls(): List<String> {
+        val density = RuntimeEnvironment.getApplication().resources.displayMetrics.density
+        val replies = listOf("여보세요", "안녕하세요", "네, 목요일 오후", "죄송하지만 금요일")
+        val controls = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnClick)).fetchSemanticsNodes().filter { node ->
+            SemanticsActions.SetText in node.config || node.label() == "전송" || replies.any { node.label().startsWith(it) }
+        }
+        val bad = controls.filter { node ->
+            val seen = node.boundsInRoot
+            seen.width * seen.height < 0.98f * node.size.width * node.size.height || node.touchBoundsInRoot.height < 47.5f * density
+        }.map { "${it.label()} ${it.boundsInRoot} ${it.touchBoundsInRoot}" }
+        return if (controls.size == 4) bad else bad + "찾은 요소 ${controls.size}개"
     }
 
     private fun allNodes(): List<SemanticsNode> {
@@ -186,7 +203,7 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
     companion object {
         private val phoneSizes = setOf("320x640", "320x711", "360x640", "360x780", "393x852", "480x1067")
         private val tabletSizes = setOf("600x960", "673x841", "800x1280", "960x600", "1280x800")
-        private val scrollingScreens = setOf("settings", "history-many", "typing-many", "typing-keyboard", "one-click-keyboard")
+        private val scrollingScreens = setOf("settings", "history-many", "typing-many", "typing-keyboard", "typing-keyboard-long", "one-click-keyboard")
         private val sizes = linkedMapOf(
             // 기준 화면. 다른 크기와 비교하므로 가장 먼저 그린다.
             "412x915" to "w412dp-h915dp-port-%s-420dpi",
