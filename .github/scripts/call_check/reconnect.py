@@ -16,14 +16,24 @@ from run import PKG, adb, expect, failures, out, record, recordings, results, ru
 
 
 
+# UDP를 막은 동안 sudo를 새로 부르면 호스트 이름을 찾느라 40초쯤 멈출 수 있어, 관리자 셸을 미리 열어 둔다.
+root = subprocess.Popen(["sudo", "sh"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+
+
+def as_root(command):
+    root.stdin.write(f"{command}; echo $?\n")
+    root.stdin.flush()
+    if (code := root.stdout.readline().strip()) != "0":
+        raise RuntimeError(f"{command}: {code}")
+
+
 def media(cut):
     """에뮬레이터와 Chrome은 같은 러너에 있어 UDP가 모두 lo로 지나간다. DNS 응답(출발 포트 53)은 남긴다."""
     if cut:
-        subprocess.run(["sudo", "iptables", "-I", "INPUT", "-i", "lo", "-p", "udp", "-j", "DROP"], check=True)
-        subprocess.run(["sudo", "iptables", "-I", "INPUT", "-i", "lo", "-p", "udp", "-m", "multiport", "--ports", "53",
-                        "-j", "ACCEPT"], check=True)
+        as_root("iptables -I INPUT -i lo -p udp -j DROP && "
+                "iptables -I INPUT -i lo -p udp -m multiport --ports 53 -j ACCEPT")
     else:
-        subprocess.run(["sudo", "iptables", "-F", "INPUT"], check=True)
+        as_root("iptables -F INPUT")
 
 
 def ended_log(since):
@@ -117,11 +127,12 @@ async def scenario(peer, relay, app_role, name, seconds, cut, restore, recovers=
         await asyncio.sleep(max(seconds - (time.time() - start - 3), 0))
         await restore()
         restored = time.time()
+        cut_seconds = round(restored - start - 3)
         while time.time() - restored < 25 and not line.flowing():
             await asyncio.sleep(1)
         await asyncio.sleep(3)
         alive = line.flowing() and bool(await run(recordings)) and not peer.ended.is_set()
-        state = {"alive": alive, "gap": line.longest_gap(), "ended": await run(ended_log, start),
+        state = {"alive": alive, "cut": cut_seconds, "gap": line.longest_gap(), "ended": await run(ended_log, start),
                  "events": [(round(t - start, 1), text) for t, text in peer.events if t >= start],
                  "packets": [count for _, count in line.rows]}
     expect(title, alive and (check_gap is None or state["gap"] <= check_gap), state)
