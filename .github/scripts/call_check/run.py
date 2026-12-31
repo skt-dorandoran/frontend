@@ -1,7 +1,7 @@
 """에뮬레이터에서 실제 앱으로 전화를 받아 본다. 사용법: run.py <debug APK> <결과 폴더>
 
 계측 테스트는 앱에 백그라운드 실행 권한을 더 주므로 쓰지 않고 adb로만 조작한다.
-에뮬레이터는 adb root가 되는 google_apis 이미지여야 한다.
+에뮬레이터는 adb root가 되는 google_apis나 default 이미지여야 한다.
 """
 import asyncio
 import json
@@ -53,7 +53,8 @@ def record(name, detail):
 
 def screenshot(name):
     data = subprocess.run(["adb", "exec-out", "screencap", "-p"], capture_output=True).stdout
-    (out / f"{name}.png").write_bytes(data)
+    if data.startswith(b"\x89PNG"):  # API 37 에뮬레이터에서는 화면을 찍지 못한다.
+        (out / f"{name}.png").write_bytes(data)
 
 
 def find(label):

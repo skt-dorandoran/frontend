@@ -70,8 +70,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # minSdk, targetSdk, 최신 안정판
-        api: ["33", "36", "37.2"]
+        # minSdk, targetSdk, 최신 안정판. 37의 google_apis 이미지는 화면 서비스가 계속 종료되어 default를 쓴다.
+        include:
+          - { api: "33", image: google_apis }
+          - { api: "36", image: google_apis }
+          - { api: "37.2", image: default }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,44 +86,9 @@ jobs:
           name: call-check-apk
           path: apk
 
-      - name: API 37 에뮬레이터 그래픽 설정 비교
-        if: matrix.api == '37.2'
-        env:
-          ANDROID_AVD_HOME: ${{ runner.temp }}/avd-try
-        run: |
-          sudo chmod 666 /dev/kvm
-          mkdir -p "$ANDROID_AVD_HOME"
-          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
-          adb="$ANDROID_HOME/platform-tools/adb"
-          try() {
-            image="system-images;android-$1;x86_64"; shift
-            (yes || true) | "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null 2>&1 || true
-            echo no | "$tools/avdmanager" create avd -f -n try -k "$image" -d pixel_6 > /dev/null 2>&1 || true
-            "$ANDROID_HOME/emulator/emulator" -avd try -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 "$@" > try.log 2>&1 &
-            pid=$!
-            timeout 150 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || true
-            if [ -n "$NAV" ]; then
-              for i in 1 2 3; do "$adb" shell cmd overlay enable com.android.internal.systemui.navbar.threebutton || true; sleep 5; done
-              sleep 30; "$adb" logcat -b crash -c || true; sleep 60
-            fi
-            sleep 25
-            "$adb" exec-out screencap -p > try.png || true
-            echo "RESULT $image $* | $(file -b try.png | cut -c1-40) | crashes $("$adb" logcat -d -b crash 2>/dev/null | grep -c 'Fatal signal' || true)"
-            "$adb" emu kill > /dev/null 2>&1 || true
-            sleep 5; kill -9 $pid 2> /dev/null || true
-          }
-          try "37.2;google_apis" -gpu swiftshader_indirect -feature -HasSharedSlotsHostMemoryAllocator
-          try "37.2;default" -gpu swiftshader_indirect
-          export NAV=1
-          try "37.2;google_apis" -gpu swiftshader_indirect
-          export NAV=
-          (yes || true) | "$tools/sdkmanager" --channel=3 --install emulator > /dev/null 2>&1 || true
-          "$ANDROID_HOME/emulator/emulator" -version | head -1
-          try "37.2;google_apis" -gpu swiftshader_indirect
-
       - name: 에뮬레이터 시작
         env:
-          IMAGE: system-images;android-${{ matrix.api }};google_apis;x86_64
+          IMAGE: system-images;android-${{ matrix.api }};${{ matrix.image }};x86_64
           ANDROID_AVD_HOME: ${{ runner.temp }}/avd
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
