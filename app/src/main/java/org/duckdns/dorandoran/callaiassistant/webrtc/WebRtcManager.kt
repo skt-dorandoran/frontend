@@ -8,6 +8,7 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,7 @@ import org.webrtc.AudioTrackSink
 import org.webrtc.audio.AudioDeviceModule
 import org.webrtc.CandidatePairChangeEvent
 import org.webrtc.DataChannel
+import org.webrtc.DtmfSender
 import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
 import org.webrtc.MediaStream
@@ -50,6 +52,8 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
 
     companion object {
         private const val TAG = "WebRtcManager"
+        const val DTMF_TONE_MS = 140
+        const val DTMF_GAP_MS = 70
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -104,6 +108,8 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     private var localAudioTrack: AudioTrack? = null
     private var audioSource: AudioSource? = null
     private var audioDeviceModule: AudioDeviceModule? = null
+    private var dtmfSender: DtmfSender? = null
+    private val dtmfKeys = Channel<Char>(Channel.UNLIMITED)
 
     private val _connectionState = MutableStateFlow(WebRtcConnectionState.DISCONNECTED)
     val connectionState: StateFlow<WebRtcConnectionState> = _connectionState.asStateFlow()
@@ -378,6 +384,19 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     fun setSpeakerphoneHint(enabled: Boolean) {
         speakerphoneRouteHint = enabled
         refreshAudioRouteState(force = true)
+    }
+
+    /** 누른 번호를 상대방에게 보낸다. 빠르게 눌러도 순서대로 하나씩 나간다. */
+    fun sendDtmf(key: Char) {
+        dtmfKeys.trySend(key)
+    }
+
+    private suspend fun sendDtmfKeys() {
+        for (key in dtmfKeys) {
+            // insertDtmf는 앞서 넣은 번호를 취소하므로 한 번호가 끝난 뒤 다음 번호를 보낸다.
+            val sent = dtmfSender?.insertDtmf(key.toString(), DTMF_TONE_MS, DTMF_GAP_MS) == true
+            if (sent) delay((DTMF_TONE_MS + DTMF_GAP_MS).toLong()) else log("DTMF not sent")
+        }
     }
 
     fun setTextCallModeActive(enabled: Boolean) {
@@ -669,6 +688,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     private var iceFailureJob: Job? = null
 
     init {
+        scope.launch { sendDtmfKeys() }
         initPeerConnectionFactory()
     }
 
@@ -964,7 +984,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
             return
         }
 
-        peerConnection?.addTrack(localAudioTrack, listOf("stream0"))
+        dtmfSender = peerConnection?.addTrack(localAudioTrack, listOf("stream0"))?.dtmf()
         log("Local audio track added to peerConnection")
     }
 
@@ -1232,6 +1252,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         }
 
         micTransmitControl.detach()
+        dtmfSender = null
         peerConnection?.close()
         peerConnection = null
         stopRemoteStt()

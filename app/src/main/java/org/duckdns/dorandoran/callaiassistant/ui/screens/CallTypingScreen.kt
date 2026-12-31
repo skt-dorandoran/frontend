@@ -673,6 +673,7 @@ fun CallTypingScreen(
                         .padding(start = 10.dp, end = 10.dp, top = 40.dp, bottom = 14.dp),
                     onKeyPress = { key ->
                         playTypingModeDtmfTone(toneGenerator, key)
+                        webRtcManager.sendDtmf(key)
                     }
                 )
             }

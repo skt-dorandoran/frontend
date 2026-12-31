@@ -1385,6 +1385,7 @@ fun WebRtcInCallScreen(
                             modifier = Modifier.fillMaxWidth(),
                             onKeyPress = { key ->
                                 playDtmfTone(toneGenerator, key)
+                                webRtcManager.sendDtmf(key)
                             }
                         )
 
