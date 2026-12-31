@@ -708,7 +708,7 @@ private fun InCallContent(onFinish: () -> Unit) {
             }
         }
         call.registerCallback(callback)
-        callState = when (call.state) {
+        callState = when (call.details.state) {
             Call.STATE_RINGING -> CallState.RINGING
             Call.STATE_ACTIVE -> {
                 callStartTime = System.currentTimeMillis()
