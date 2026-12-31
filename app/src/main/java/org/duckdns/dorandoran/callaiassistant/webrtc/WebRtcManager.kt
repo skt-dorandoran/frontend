@@ -53,7 +53,9 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     companion object {
         private const val TAG = "WebRtcManager"
         const val DTMF_TONE_MS = 140
-        const val DTMF_GAP_MS = 70
+
+        /** 받는 쪽은 끝을 알리는 패킷이 늦으면 음을 70ms까지 늘린다. 같은 번호가 이어져도 40ms 넘게 쉬도록 정했다. */
+        const val DTMF_GAP_MS = 120
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
