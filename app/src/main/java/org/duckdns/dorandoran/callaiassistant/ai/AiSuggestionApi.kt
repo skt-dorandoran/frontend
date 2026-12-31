@@ -12,6 +12,7 @@ import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import org.json.JSONArray
 import org.json.JSONObject
 import okio.Buffer
+import java.util.concurrent.TimeUnit
 
 data class AiSuggestedAnswer(
     val id: String,
@@ -27,6 +28,9 @@ data class AiSuggestionResponse(
 
 object AiSuggestionApi {
     private const val TAG = "AiSuggestionApi"
+    // 답변이 조금씩 이어져 오면 읽기 제한 시간이 계속 늘어나므로 전체 시간을 따로 둔다.
+    private const val TIMEOUT_SECONDS = 20L
+    private val client by lazy { ApiClient.backend.newBuilder().callTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS).build() }
 
     suspend fun generateResponse(
         callId: String,
@@ -35,7 +39,6 @@ object AiSuggestionApi {
         onPartialResponses: ((String?, String?) -> Unit)? = null
     ): AiSuggestionResponse? = withContext(Dispatchers.IO) {
         try {
-            val client = ApiClient.backend
             val historyJson = JSONArray().apply {
                 conversationHistory.forEach { item ->
                     put(
