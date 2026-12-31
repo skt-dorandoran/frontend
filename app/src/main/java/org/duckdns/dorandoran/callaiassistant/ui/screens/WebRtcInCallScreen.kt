@@ -88,6 +88,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
@@ -123,8 +124,8 @@ import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
 import org.duckdns.dorandoran.callaiassistant.tts.TtsManager
 import org.duckdns.dorandoran.callaiassistant.tts.SherpaOnnxTtsManager
-import org.duckdns.dorandoran.callaiassistant.stt.RemoteSttApi
-import org.duckdns.dorandoran.callaiassistant.stt.TempWavFileFactory
+import org.duckdns.dorandoran.callaiassistant.stt.CorrectionTranscriber
+import org.duckdns.dorandoran.callaiassistant.stt.OnDeviceWhisper
 import org.duckdns.dorandoran.callaiassistant.webrtc.CustomAudioDeviceModule
 import org.duckdns.dorandoran.callaiassistant.ui.components.RemoteVoiceWaveMini
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
@@ -138,7 +139,6 @@ import org.duckdns.dorandoran.callaiassistant.util.rememberContactsVersion
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.duckdns.dorandoran.callaiassistant.R
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTtsApi
-import java.io.File
 // --- 파일 최상위에 선언: 말풍선 컴포저블 ---
 @Composable
 public fun MyMessageBubble(
@@ -230,8 +230,8 @@ fun WebRtcInCallScreen(
     var isTextModeNavigationInProgress by remember { mutableStateOf(false) }
     var isAiCorrectionSending by remember { mutableStateOf(false) }
     var aiCorrectionOverlayState by remember { mutableStateOf(AiCorrectionOverlayState.RECORDING) }
-    var aiCorrectionProbeWavFile by remember { mutableStateOf<File?>(null) }
     var isAiCorrectionTranscribing by remember { mutableStateOf(false) }
+    var aiCorrectionJob by remember { mutableStateOf<Job?>(null) }
     var showAutoAiCorrectionHint by remember { mutableStateOf(false) }
     val textModeLastMyBubble by viewModel.textModeLastMyBubble.collectAsState()
     val textModeLastRemoteBubble by viewModel.textModeLastRemoteBubble.collectAsState()
@@ -317,25 +317,20 @@ fun WebRtcInCallScreen(
         isSpeakerphoneOn = audioManager.isSpeakerActive()
     }
 
-    fun clearAiCorrectionProbeWav() {
-        aiCorrectionProbeWavFile?.let { file ->
-            if (file.exists() && !file.delete()) {
-                file.deleteOnExit()
-            }
+    /** 녹음을 버리고, 받아쓰는 중이면 그 결과도 쓰지 않는다. */
+    fun discardAiCorrectionSpeech() {
+        webRtcManager.speechCapture.cancel()
+        if (aiCorrectionJob?.isActive == true) {
+            aiCorrectionJob?.cancel()
+            isAiCorrectionTranscribing = false
         }
-        aiCorrectionProbeWavFile = null
+        aiCorrectionJob = null
     }
 
-    fun prepareAiCorrectionProbeWav() {
-        clearAiCorrectionProbeWav()
-        aiCorrectionProbeWavFile = try {
-            TempWavFileFactory.createToneWav(context.cacheDir).also {
-                Log.d("WebRtcInCallScreen", "AI correction probe wav prepared: ${it.absolutePath}")
-            }
-        } catch (e: Exception) {
-            Log.w("WebRtcInCallScreen", "AI correction probe wav prepare failed: ${e.message}")
-            null
-        }
+    fun startAiCorrectionCapture() {
+        discardAiCorrectionSpeech()
+        webRtcManager.speechCapture.start()
+        OnDeviceWhisper.prepare(context)
     }
 
     fun openSpeakOverlay() {
@@ -346,7 +341,7 @@ fun WebRtcInCallScreen(
             viewModel.clearAiCorrectionDraft()
             viewModel.startAiCorrectionRecording()
             onLocalAudioTransmissionToggle(false)
-            prepareAiCorrectionProbeWav()
+            startAiCorrectionCapture()
         }
     }
 
@@ -355,6 +350,7 @@ fun WebRtcInCallScreen(
         val wasAiCorrectionMode = selectedMode == CallMode.AI_CORRECTION
         if (wasAiCorrectionMode) {
             viewModel.stopAiCorrectionRecording()
+            discardAiCorrectionSpeech()
             onLocalAudioTransmissionToggle(true)
         }
         if (restoreDirectMode && wasAiCorrectionMode) {
@@ -371,7 +367,7 @@ fun WebRtcInCallScreen(
         viewModel.clearAiCorrectionDraft()
         viewModel.startAiCorrectionRecording()
         onLocalAudioTransmissionToggle(false)
-        prepareAiCorrectionProbeWav()
+        startAiCorrectionCapture()
     }
 
     fun speakTextWithTts(
@@ -614,7 +610,7 @@ fun WebRtcInCallScreen(
             aiCorrectionOverlayState = AiCorrectionOverlayState.RECORDING
             isAiCorrectionSending = false
             isAiCorrectionTranscribing = false
-            clearAiCorrectionProbeWav()
+            discardAiCorrectionSpeech()
             if (isDirectSpeakOverlayOpen) {
                 isDirectSpeakOverlayOpen = false
             }
@@ -631,7 +627,7 @@ fun WebRtcInCallScreen(
     DisposableEffect(Unit) {
         onDispose {
             viewModel.stopAiCorrectionRecording()
-            clearAiCorrectionProbeWav()
+            discardAiCorrectionSpeech()
             onLocalAudioTransmissionToggle(true)
             onDirectModeProximityActiveChanged(false)
             viewModel.dismissSilenceIntervention()
@@ -1119,21 +1115,10 @@ fun WebRtcInCallScreen(
                                                         if (rawText.isBlank() || isAiCorrectionProcessing || isAiCorrectionTranscribing) return@Button
                                                         viewModel.stopAiCorrectionRecording()
                                                         isAiCorrectionTranscribing = true
-                                                        coroutineScope.launch {
-                                                            val probeText = try {
-                                                                val probeFile = aiCorrectionProbeWavFile
-                                                                if (probeFile != null && probeFile.exists()) {
-                                                                    RemoteSttApi.recognize(probeFile).orEmpty()
-                                                                } else {
-                                                                    ""
-                                                                }
-                                                            } catch (e: Exception) {
-                                                                Log.w("WebRtcInCallScreen", "Whisper transcribe failed: ${e.message}")
-                                                                ""
-                                                            } finally {
-                                                                clearAiCorrectionProbeWav()
-                                                            }
-                                                            val textForCorrection = probeText.trim().ifBlank { rawText.trim() }
+                                                        aiCorrectionJob = coroutineScope.launch {
+                                                            val recording = webRtcManager.speechCapture.finish()
+                                                            val heard = recording?.let { CorrectionTranscriber.transcribe(context, it) }
+                                                            val textForCorrection = heard ?: rawText.trim()
                                                             viewModel.requestAiCorrection(
                                                                 rawText = textForCorrection,
                                                                 phoneNumber = settingPhoneNumber
@@ -1176,7 +1161,7 @@ fun WebRtcInCallScreen(
                                                             viewModel.clearAiCorrectionDraft()
                                                             viewModel.startAiCorrectionRecording()
                                                             isAiCorrectionTranscribing = false
-                                                            prepareAiCorrectionProbeWav()
+                                                            startAiCorrectionCapture()
                                                             aiCorrectionOverlayState = AiCorrectionOverlayState.RECORDING
                                                         },
                                                         modifier = Modifier.weight(1f),
@@ -1218,7 +1203,7 @@ fun WebRtcInCallScreen(
                                                         viewModel.clearAiCorrectionDraft()
                                                         viewModel.startAiCorrectionRecording()
                                                         isAiCorrectionTranscribing = false
-                                                        prepareAiCorrectionProbeWav()
+                                                        startAiCorrectionCapture()
                                                         aiCorrectionOverlayState = AiCorrectionOverlayState.RECORDING
                                                     },
                                                     modifier = Modifier.fillMaxWidth(),
