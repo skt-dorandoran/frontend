@@ -70,8 +70,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # minSdk, targetSdk, 최신 안정판
-        api: ["33", "36", "37.2"]
+        # minSdk, targetSdk, 최신 안정판. 37의 google_apis 이미지는 화면 서비스가 계속 종료되어 default를 쓴다.
+        include:
+          - { api: "33", image: google_apis }
+          - { api: "36", image: google_apis }
+          - { api: "37.2", image: default }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -85,7 +88,7 @@ jobs:
 
       - name: 에뮬레이터 시작
         env:
-          IMAGE: system-images;android-${{ matrix.api }};google_apis;x86_64
+          IMAGE: system-images;android-${{ matrix.api }};${{ matrix.image }};x86_64
           ANDROID_AVD_HOME: ${{ runner.temp }}/avd
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
