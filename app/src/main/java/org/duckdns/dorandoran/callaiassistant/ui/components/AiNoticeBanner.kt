@@ -34,6 +34,8 @@ fun AiNoticeBanner(notice: AiNotice, textScale: Float, modifier: Modifier = Modi
             textAlign = TextAlign.Center
         ),
         color = LocalAppColors.current.textNotice,
+        // 안내가 길어지면 자막 자리가 줄어든다.
+        mayAddLines = false,
         modifier = modifier
             .fillMaxWidth()
             .background(LocalAppColors.current.notice, RoundedCornerShape(12.dp))

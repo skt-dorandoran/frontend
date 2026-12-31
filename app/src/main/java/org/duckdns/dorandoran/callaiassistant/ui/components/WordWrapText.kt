@@ -19,6 +19,7 @@ import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
 /**
  * 태블릿에서 낱말 중간이 아니라 띄어쓰기에서 줄을 바꾸고, 줄 길이를 고르게 맞춰 마지막 줄에 한두 글자만 남지 않게 한다.
  * 한글을 낱말 단위로 나누는 기능은 안드로이드 버전마다 달라 직접 계산한다. 휴대폰에서는 Text와 같다.
+ * [mayAddLines]가 false면 낱말 단위로 나눌 때 줄이 늘어나는 경우 원래 줄바꿈을 쓴다.
  */
 @Composable
 fun WordWrapText(
@@ -28,6 +29,7 @@ fun WordWrapText(
     color: Color = Color.Unspecified,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
+    mayAddLines: Boolean = true,
     onTextLayout: (TextLayoutResult) -> Unit = {}
 ) {
     if (LocalTabletLayout.current == TabletLayout.NONE) {
@@ -41,8 +43,10 @@ fun WordWrapText(
     val merged = LocalTextStyle.current.merge(style)
     BoxWithConstraints(modifier = modifier, propagateMinConstraints = true) {
         val width = constraints.maxWidth
-        val wrapped = remember(text, merged, width, maxLines, measurer) {
-            if (width == Constraints.Infinity) text else measurer.wrapByWord(text, merged, width, maxLines)
+        val wrapped = remember(text, merged, width, maxLines, mayAddLines, measurer) {
+            if (width == Constraints.Infinity) return@remember text
+            val limit = if (mayAddLines) maxLines else measurer.measure(text, merged, constraints = Constraints(maxWidth = width)).lineCount
+            measurer.wrapByWord(text, merged, width, limit)
         }
         Text(
             text = wrapped, style = style, color = color,
