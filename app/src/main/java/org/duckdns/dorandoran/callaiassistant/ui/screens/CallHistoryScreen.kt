@@ -1,5 +1,11 @@
 package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalTabletLayout
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -55,7 +61,8 @@ import java.util.Locale
 fun CallHistoryScreen(
     onCallNumber: (String) -> Unit = {},
     modifier: Modifier = Modifier,
-    onOpenDialer: () -> Unit = {}
+    onOpenDialer: () -> Unit = {},
+    showTabs: Boolean = true
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val repository = remember { CallLogRepository(context) }
@@ -74,9 +81,13 @@ fun CallHistoryScreen(
         FontFamily.Default
     }
 
-    LaunchedEffect(Unit) {
-        callHistory = repository.getCallHistory()
-        isLoading = false
+    // 태블릿에서는 전화 기록이 늘 떠 있으므로 앱으로 돌아올 때마다 다시 읽는다.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            callHistory = repository.getCallHistory()
+            isLoading = false
+        }
     }
 
     Column(
@@ -129,69 +140,71 @@ fun CallHistoryScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        if (showTabs) {
+            Spacer(modifier = Modifier.height(16.dp))
 
-        // 하단 토글 바
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
+            // 하단 토글 바
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(47.dp)
-                    .background(color = LocalAppColors.current.tabTrack, shape = RoundedCornerShape(size = 23.dp))
-                    .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center
             ) {
-                // 최근 기록 (Active)
-                Box(
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(39.dp)
-                        .shadow(
-                            elevation = 24.dp,
-                            spotColor = Color(0x33959DA5),
-                            ambientColor = Color(0x33959DA5),
-                            shape = RoundedCornerShape(size = 23.dp)
-                        )
-                        .background(color = LocalAppColors.current.tabSelected, shape = RoundedCornerShape(size = 23.dp)),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .height(47.dp)
+                        .background(color = LocalAppColors.current.tabTrack, shape = RoundedCornerShape(size = 23.dp))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "최근 기록",
-                        style = TextStyle(
-                            fontSize = 15.sp,
-                            fontFamily = pretendardFont,
-                            fontWeight = FontWeight(500),
-                            color = LocalAppColors.current.textTitle,
-                            textAlign = TextAlign.Center,
+                    // 최근 기록 (Active)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(39.dp)
+                            .shadow(
+                                elevation = 24.dp,
+                                spotColor = Color(0x33959DA5),
+                                ambientColor = Color(0x33959DA5),
+                                shape = RoundedCornerShape(size = 23.dp)
+                            )
+                            .background(color = LocalAppColors.current.tabSelected, shape = RoundedCornerShape(size = 23.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "최근 기록",
+                            style = TextStyle(
+                                fontSize = 15.sp,
+                                fontFamily = pretendardFont,
+                                fontWeight = FontWeight(500),
+                                color = LocalAppColors.current.textTitle,
+                                textAlign = TextAlign.Center,
+                            )
                         )
-                    )
-                }
+                    }
 
-                // 키패드 (Inactive)
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(39.dp)
-                        .clip(RoundedCornerShape(23.dp))
-                        .clickable { onOpenDialer() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "키패드",
-                        style = TextStyle(
-                            fontSize = 15.sp,
-                            fontFamily = pretendardFont,
-                            fontWeight = FontWeight(500),
-                            color = LocalAppColors.current.textMuted,
-                            textAlign = TextAlign.Center,
+                    // 키패드 (Inactive)
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(39.dp)
+                            .clip(RoundedCornerShape(23.dp))
+                            .clickable { onOpenDialer() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "키패드",
+                            style = TextStyle(
+                                fontSize = 15.sp,
+                                fontFamily = pretendardFont,
+                                fontWeight = FontWeight(500),
+                                color = LocalAppColors.current.textMuted,
+                                textAlign = TextAlign.Center,
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -204,6 +217,7 @@ fun CallHistoryItem(
     onClick: () -> Unit,
     pretendardFont: FontFamily = FontFamily.Default
 ) {
+    val isTablet = LocalTabletLayout.current != TabletLayout.NONE
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -239,6 +253,9 @@ fun CallHistoryItem(
                 if (call.contactName != null && call.phoneNumber.isNotBlank()) {
                     Text(
                         text = call.phoneNumber,
+                        // 태블릿의 좁은 칸에서 큰 글자로 봐도 번호가 두 줄로 나뉘지 않게 한다.
+                        maxLines = if (isTablet) 1 else Int.MAX_VALUE,
+                        autoSize = if (isTablet) TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 12.sp) else null,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = pretendardFont
                         ),

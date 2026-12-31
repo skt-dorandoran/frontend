@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
 import org.duckdns.dorandoran.callaiassistant.ui.theme.largeFontScale
 import org.duckdns.dorandoran.callaiassistant.ui.components.TopBottomLayout
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -184,6 +185,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .readableWidth()
                 .statusBarsPadding()
                 .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally

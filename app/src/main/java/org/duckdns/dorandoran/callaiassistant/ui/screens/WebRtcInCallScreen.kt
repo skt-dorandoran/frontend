@@ -1,5 +1,11 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.windowShortSide
+import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
+import org.duckdns.dorandoran.callaiassistant.ui.theme.tabletCaptionScale
+import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalTabletLayout
+import org.duckdns.dorandoran.callaiassistant.ui.components.CallPanes
 import org.duckdns.dorandoran.callaiassistant.ui.theme.largeFontScale
 import org.duckdns.dorandoran.callaiassistant.ui.theme.windowHeight
 import androidx.compose.ui.unit.TextUnit
@@ -646,17 +652,21 @@ fun WebRtcInCallScreen(
         navController?.popBackStack()
     }
 
+    val tablet = LocalTabletLayout.current
+    val isSideBySide = tablet == TabletLayout.SIDE_BY_SIDE
+    val captionTextScale = textScale * LocalDensity.current.tabletCaptionScale(tablet, windowShortSide())
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(backgroundColor)
     ) {
-        Column(
+        CallPanes(
+            sideBySide = isSideBySide,
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+            header = {
             // 분할 화면처럼 아주 낮으면 아래 버튼이 먼저 보이도록 머리말을 줄여 스크롤한다.
             val screenHeight = windowHeight()
             Column(
@@ -740,22 +750,22 @@ fun WebRtcInCallScreen(
                 )
 
             }
-
+            },
+            caption = {
             when (callScreenState) {
                 CallScreenState.MODE_SELECT -> {
                     if (isVoiceConversationMode && connectionState == WebRtcConnectionState.IN_CALL) {
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp),
+                                .fillMaxSize()
+                                .padding(horizontal = if (tablet == TabletLayout.NONE) 24.dp else 40.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             if (silenceIntervention.visible && isSilenceInterventionTtsEnabled && !isRemoteSpeaking) {
                                 CrisisInterventionPanel(
                                     remoteText = lastRemoteTypedMessageText,
                                     interventionText = silenceIntervention.interventionText.ifBlank { "잠시만요" },
-                                    textScale = textScale
+                                    textScale = captionTextScale
                                 )
                             } else {
                                 val captionScroll = rememberScrollState()
@@ -769,15 +779,18 @@ fun WebRtcInCallScreen(
                                         .verticalScroll(captionScroll),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    aiNotice?.let { AiNoticeBanner(notice = it, textScale = textScale) }
+                                    aiNotice?.let {
+                                        AiNoticeBanner(notice = it, textScale = textScale)
+                                        if (tablet != TabletLayout.NONE) Spacer(modifier = Modifier.height(16.dp))
+                                    }
                                     // 한 줄일 때의 줄 높이로는 여러 줄 자막의 글자가 서로 붙는다.
                                     var isCaptionWrapped by remember { mutableStateOf(false) }
                                     Text(
                                         text = lastRemoteTypedMessageText,
                                         onTextLayout = { isCaptionWrapped = it.lineCount > 1 },
                                         style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontSize = (MaterialTheme.typography.bodyMedium.fontSize.value * textScale * 1.4f).sp,
-                                            lineHeight = captionLineHeight(textScale) * (if (isCaptionWrapped) 1.3f else 1f)
+                                            fontSize = (MaterialTheme.typography.bodyMedium.fontSize.value * captionTextScale * 1.4f).sp,
+                                            lineHeight = captionLineHeight(captionTextScale) * (if (isCaptionWrapped) 1.3f else 1f)
                                         ),
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onBackground,
@@ -818,27 +831,38 @@ fun WebRtcInCallScreen(
                             }
                         }
                     } else {
-                        Spacer(modifier = Modifier.weight(1f))
+                        Spacer(modifier = Modifier.fillMaxSize())
                     }
                 }
                 CallScreenState.KEYPAD -> {
-                    Spacer(modifier = Modifier.weight(1f))
+                    Spacer(modifier = Modifier.fillMaxSize())
                 }
             }
-
+            },
+            panel = {
             val density = LocalDensity.current
             // 스피커, 종료, 키패드 버튼 줄과 판 안쪽 여백이 차지하는 높이
             val controlsHeight = with(density) { maxOf(60.dp, 41.dp + 16.sp.toDp()) }
             val panelInset = 44.dp + with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
+            // 세로가 긴 태블릿에서는 판을 필요한 높이만 쓰고 나머지를 자막에 준다.
+            val tabletPanelHeight = 540.dp * density.fontScale.coerceIn(1f, 1.2f)
+            val panelShape = if (isSideBySide) {
+                RoundedCornerShape(topStart = 43.dp, bottomStart = 43.dp)
+            } else {
+                RoundedCornerShape(topStart = 43.dp, topEnd = 43.dp)
+            }
             val showsCaption = isVoiceConversationMode && connectionState == WebRtcConnectionState.IN_CALL
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                        if (callScreenState == CallScreenState.KEYPAD) {
+                        if (isSideBySide) {
+                            Modifier.fillMaxHeight()
+                        } else if (callScreenState == CallScreenState.KEYPAD) {
                             Modifier.fractionHeight(
-                                fraction = 0.75f,
-                                minHeight = panelInset + controlsHeight + KeypadFit.Default.height + 12.dp,
+                                fraction = if (tablet == TabletLayout.NONE) 0.75f else 0f,
+                                minHeight = panelInset + controlsHeight + KeypadFit.Default.height +
+                                    if (tablet == TabletLayout.NONE) 12.dp else 44.dp,
                                 reserve = 8.dp
                             )
                         } else {
@@ -846,14 +870,19 @@ fun WebRtcInCallScreen(
                             Modifier.fractionHeight(
                                 // 화면을 줄여 글자가 상대적으로 커지면 판 안의 빈 간격을 줄여 자막 자리를 늘린다.
                                 fraction = when {
+                                    tablet != TabletLayout.NONE -> 0f
                                     density.fontScale == 1f || density.largeFontScale > 1f -> 0.825f
                                     windowHeight() < 860.dp -> 0.8f
                                     else -> 0.78f
                                 },
-                                minHeight = panelInset + controlsHeight + 27.dp +
+                                minHeight = if (tablet != TabletLayout.NONE) tabletPanelHeight else panelInset + controlsHeight + 27.dp +
                                     with(density) { if (largeFontScale > 1f) maxOf(48.3.dp, 44.sp.toDp()) else 48.3.dp },
                                 reserve = if (showsCaption) {
-                                    with(density) { (captionLineHeight(textScale) * 2).toDp() }
+                                    with(density) {
+                                    // 태블릿에서는 여러 줄 자막이 세 줄까지 보이게 하고 판 안을 스크롤한다.
+                                    val lines = if (tablet == TabletLayout.NONE) 2f else 3 * 1.3f
+                                    (captionLineHeight(captionTextScale) * lines).toDp()
+                                    }
                                 } else {
                                     0.dp
                                 }
@@ -864,13 +893,14 @@ fun WebRtcInCallScreen(
                     .then(if (shouldAvoidIme) Modifier.imePadding() else Modifier)
                     .shadow(
                         elevation = 20.dp,
-                        shape = RoundedCornerShape(topStart = 43.dp, topEnd = 43.dp),
+                        shape = panelShape,
                         ambientColor = Color.Black.copy(alpha = 0.15f),
                         spotColor = Color.Black.copy(alpha = 0.18f),
                         clip = false
                     )
-                    .clip(RoundedCornerShape(topStart = 43.dp, topEnd = 43.dp))
+                    .clip(panelShape)
                     .background(cardColor)
+                    .then(if (tablet == TabletLayout.NONE) Modifier else Modifier.readableWidth())
                     .padding(horizontal = 20.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.SpaceBetween
@@ -1579,7 +1609,8 @@ fun WebRtcInCallScreen(
                     }
                 }
             }
-        }
+            }
+        )
     }
 }
 

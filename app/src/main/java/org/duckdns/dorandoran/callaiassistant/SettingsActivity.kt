@@ -1,5 +1,20 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalInDetailPane
+import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalTabletLayout
+import org.duckdns.dorandoran.callaiassistant.ui.screens.AccessCodeScreen
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.key
+import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -42,25 +57,8 @@ class SettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             CallaiassistantTheme {
-                SettingsContent(
-                    onOpenVoiceClone = {
-                        startActivity(Intent(this, VoiceCloneSettingsActivity::class.java))
-                    },
-                    onOpenAccessCode = {
-                        startActivity(Intent(this, AccessCodeActivity::class.java))
-                    },
-                    onOpenMyPhoneNumber = {
-                        startActivity(Intent(this, MyPhoneNumberActivity::class.java))
-                    },
-                    onOpenOneClickReply = {
-                        startActivity(Intent(this, OneClickReplyActivity::class.java))
-                    },
-                    onOpenPermissions = {
-                        startActivity(Intent(this, CallPermissionsActivity::class.java))
-                    },
-                    onOpenCallIntroPrompt = {
-                        startActivity(Intent(this, CallIntroPromptActivity::class.java))
-                    },
+                SettingsScreen(
+                    onOpen = { startActivity(Intent(this, it.activity)) },
                     onBack = { finish() }
                 )
             }
@@ -68,15 +66,83 @@ class SettingsActivity : ComponentActivity() {
     }
 }
 
+internal enum class SettingsDetail(val activity: Class<out ComponentActivity>) {
+    ACCESS_CODE(AccessCodeActivity::class.java),
+    VOICE_CLONE(VoiceCloneSettingsActivity::class.java),
+    MY_PHONE_NUMBER(MyPhoneNumberActivity::class.java),
+    ONE_CLICK_REPLY(OneClickReplyActivity::class.java),
+    PERMISSIONS(CallPermissionsActivity::class.java),
+    CALL_INTRO(CallIntroPromptActivity::class.java)
+}
+
+/** 휴대폰에서는 목록만 보이고 항목을 새 화면으로 연다. 태블릿에서는 왼쪽 목록에서 고른 항목을 오른쪽에 보인다. */
+@Composable
+private fun SettingsScreen(onOpen: (SettingsDetail) -> Unit, onBack: () -> Unit) {
+    val width = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val isTablet = LocalTabletLayout.current != TabletLayout.NONE
+    // 글자를 크게 키워 목록이 좁아지면 한 화면씩 보인다.
+    val twoPane = isTablet && width / LocalDensity.current.fontScale.coerceAtLeast(1f) >= 400.dp
+    var opened by rememberSaveable { mutableStateOf<SettingsDetail?>(null) }
+    val shown = opened ?: SettingsDetail.ACCESS_CODE
+
+    BackHandler(enabled = opened != null && !twoPane) { opened = null }
+    Row(modifier = Modifier.fillMaxSize()) {
+        if (twoPane || opened == null) {
+            Box(modifier = Modifier.weight(0.42f)) {
+                SettingsContent(
+                    selected = if (twoPane) shown else null,
+                    onOpen = { if (isTablet) opened = it else onOpen(it) },
+                    onBack = onBack
+                )
+            }
+        }
+        if (twoPane) VerticalDivider(color = LocalAppColors.current.divider)
+        if (twoPane || opened != null) {
+            CompositionLocalProvider(LocalInDetailPane provides twoPane) {
+                Box(
+                    modifier = Modifier
+                        .weight(0.58f)
+                        // 입력을 시작한 항목은 폴드를 접어도 그대로 보인다.
+                        .onFocusChanged { if (it.hasFocus && opened == null) opened = shown }
+                ) {
+                    key(shown) { SettingsDetailContent(shown, onClose = { opened = null }) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsDetailContent(detail: SettingsDetail, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val inPane = LocalInDetailPane.current
+    when (detail) {
+        SettingsDetail.ACCESS_CODE -> AccessCodeScreen(
+            skipLabel = if (inPane) null else "닫기",
+            onSkip = onClose,
+            onRegistered = {
+                Toast.makeText(context, "접속 코드를 등록했어요.", Toast.LENGTH_SHORT).show()
+                if (!inPane) onClose()
+            }
+        )
+        SettingsDetail.VOICE_CLONE -> VoiceCloneSettingsContent(onBack = onClose)
+        // 옆 칸에서는 저장해도 화면이 닫히지 않으므로 저장됐다고 알린다.
+        SettingsDetail.MY_PHONE_NUMBER -> MyPhoneNumberContent(
+            onBack = {
+                if (inPane) Toast.makeText(context, "저장되었어요", Toast.LENGTH_SHORT).show() else onClose()
+            }
+        )
+        SettingsDetail.ONE_CLICK_REPLY -> OneClickReplyContent(onBack = onClose)
+        SettingsDetail.PERMISSIONS -> CallPermissionsContent(onBack = onClose)
+        SettingsDetail.CALL_INTRO -> CallIntroPromptContent(onBack = onClose)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsContent(
-    onOpenVoiceClone: () -> Unit,
-    onOpenAccessCode: () -> Unit,
-    onOpenMyPhoneNumber: () -> Unit,
-    onOpenOneClickReply: () -> Unit,
-    onOpenPermissions: () -> Unit,
-    onOpenCallIntroPrompt: () -> Unit,
+    selected: SettingsDetail?,
+    onOpen: (SettingsDetail) -> Unit,
     onBack: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -127,6 +193,7 @@ private fun SettingsContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .readableWidth()
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScrollbar(scrollState)
@@ -285,7 +352,8 @@ private fun SettingsContent(
                         AuthState.REJECTED -> "다시 입력해야 자막과 AI 기능을 쓸 수 있어요"
                     },
                     titleFontSize = 15.sp,
-                    onClick = onOpenAccessCode
+                    selected = selected == SettingsDetail.ACCESS_CODE,
+                    onClick = { onOpen(SettingsDetail.ACCESS_CODE) }
                 )
                 SettingsDivider()
 
@@ -294,21 +362,24 @@ private fun SettingsContent(
                     description = "미리 등록한 목소리로 통화 중 입력한 문장을 읽어드려요",
                     titleFontSize = 15.sp,
                     descriptionFontWeight = FontWeight.Normal,
-                    onClick = onOpenVoiceClone
+                    selected = selected == SettingsDetail.VOICE_CLONE,
+                    onClick = { onOpen(SettingsDetail.VOICE_CLONE) }
                 )
                 SettingsDivider()
 
                 SettingsMenuRow(
                     title = "내 번호 설정",
                     description = "상대방에게 표시될 내 전화번호를 입력해요",
-                    onClick = onOpenMyPhoneNumber
+                    selected = selected == SettingsDetail.MY_PHONE_NUMBER,
+                    onClick = { onOpen(SettingsDetail.MY_PHONE_NUMBER) }
                 )
                 SettingsDivider()
 
                 SettingsMenuRow(
                     title = "원클릭 답변",
                     description = "버튼 하나로 답장 문구를 보낼 수 있어요",
-                    onClick = onOpenOneClickReply
+                    selected = selected == SettingsDetail.ONE_CLICK_REPLY,
+                    onClick = { onOpen(SettingsDetail.ONE_CLICK_REPLY) }
                 )
                 SettingsDivider()
 
@@ -316,7 +387,8 @@ private fun SettingsContent(
                     title = "통화 필수 권한",
                     description = null,
                     titleFontSize = 15.sp,
-                    onClick = onOpenPermissions
+                    selected = selected == SettingsDetail.PERMISSIONS,
+                    onClick = { onOpen(SettingsDetail.PERMISSIONS) }
                 )
                 SettingsDivider()
 
@@ -325,7 +397,8 @@ private fun SettingsContent(
                     description = "상대방이 전화를 받으면 AI 통화 중임을 알리는 멘트를 먼저 송출해요",
                     titleFontSize = 15.sp,
                     descriptionFontWeight = FontWeight.Normal,
-                    onClick = onOpenCallIntroPrompt
+                    selected = selected == SettingsDetail.CALL_INTRO,
+                    onClick = { onOpen(SettingsDetail.CALL_INTRO) }
                 )
                 SettingsDivider()
 
@@ -366,11 +439,24 @@ private fun SettingsMenuRow(
     titleFontSize: androidx.compose.ui.unit.TextUnit = 16.sp,
     titleFontWeight: FontWeight = FontWeight.Medium,
     descriptionFontWeight: FontWeight? = null,
+    selected: Boolean = false,
     onClick: () -> Unit
 ) {
+    val selectedColor = LocalAppColors.current.tabTrack
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            // 고른 항목의 바탕은 글자 줄을 맞춘 채 좌우로 12dp 넓게 칠한다.
+            .drawBehind {
+                if (selected) {
+                    drawRoundRect(
+                        color = selectedColor,
+                        topLeft = Offset(-12.dp.toPx(), 4.dp.toPx()),
+                        size = Size(size.width + 24.dp.toPx(), size.height - 8.dp.toPx()),
+                        cornerRadius = CornerRadius(14.dp.toPx())
+                    )
+                }
+            }
             .clickable(
                 onClick = onClick,
                 indication = null,
