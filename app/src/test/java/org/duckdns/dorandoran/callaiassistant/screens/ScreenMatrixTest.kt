@@ -1,6 +1,7 @@
 package org.duckdns.dorandoran.callaiassistant.screens
 
 import android.app.Activity
+import android.content.Intent
 import android.view.ViewGroup
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -54,7 +55,7 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
         RuntimeEnvironment.setFontScale(font)
         case.prepare(ApplicationProvider.getApplicationContext())
 
-        val controller = Robolectric.buildActivity(case.activity).setup()
+        val controller = Robolectric.buildActivity(case.activity, Intent().apply(case.extras)).setup()
         val activity = controller.get()
         case.show(activity)
         rule.waitForIdle()
@@ -69,11 +70,12 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
         activity.window.decorView.captureRoboImage("build/outputs/screens/$name.png")
         val problems = findProblems()
         File("build/outputs/screens/$name.txt").writeText(problems.joinToString("\n"))
+        File("build/outputs/screens/$name.csv").writeText(describeNodes())
         controller.pause().stop().destroy()
 
         // 높이 400dp는 분할 화면을 살펴보려는 크기라 기록만 한다. 텍스트 통화의 종료 버튼은 3px 이하의 반올림 차이다.
         val broken = problems.filterNot { it.startsWith("overlap") || it == "outside,통화 종료" }
-        if (size != "412x400") assertTrue("$name: $broken", broken.isEmpty())
+        if (size != "412x400" && System.getenv("SCREEN_RECORD_ONLY") == null) assertTrue("$name: $broken", broken.isEmpty())
     }
 
     private fun dispatchInsets(activity: Activity, case: ScreenCase) {
@@ -89,13 +91,37 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
         for (i in 0 until content.childCount) ViewCompat.dispatchApplyWindowInsets(content.getChildAt(i), insets)
     }
 
-    private fun findProblems(): List<String> {
+    private fun allNodes(): List<SemanticsNode> {
         val nodes = mutableListOf<SemanticsNode>()
         fun collect(node: SemanticsNode) {
             nodes += node
             node.children.forEach(::collect)
         }
         rule.onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes().forEach(::collect)
+        return nodes
+    }
+
+    /** 이름, 보이는 비율, 창에 대한 위치(왼쪽, 위, 오른쪽, 아래), 글자 크기(px). 기준 크기의 화면과 비교할 때 쓴다. */
+    private fun describeNodes(): String {
+        val nodes = allNodes()
+        val window = nodes.first().boundsInRoot
+        return nodes.filter { it.label().isNotBlank() }.joinToString("\n") { node ->
+            val seen = node.boundsInRoot
+            val whole = (node.size.width * node.size.height).coerceAtLeast(1)
+            val layouts = mutableListOf<TextLayoutResult>()
+            node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(layouts)
+            val line = layouts.firstOrNull()?.let { it.getLineBottom(0) - it.getLineTop(0) } ?: 0f
+            val cut = layouts.any { it.isCut() }
+            listOf(
+                node.label().replace(",", " "), seen.width * seen.height / whole,
+                seen.left / window.width, seen.top / window.height, seen.right / window.width, seen.bottom / window.height,
+                line, cut
+            ).joinToString(",")
+        }
+    }
+
+    private fun findProblems(): List<String> {
+        val nodes = allNodes()
 
         val targets = nodes.filter { it.label().isNotBlank() || SemanticsActions.OnClick in it.config }
         val problems = mutableListOf<String>()
@@ -144,10 +170,12 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
     companion object {
         private val sizes = linkedMapOf(
             "320x640" to "w320dp-h640dp-port-%s-480dpi",
+            "320x711" to "w320dp-h711dp-port-%s-480dpi",
             "360x640" to "w360dp-h640dp-port-%s-320dpi",
             "360x780" to "w360dp-h780dp-port-%s-480dpi",
             "393x852" to "w393dp-h852dp-port-%s-440dpi",
             "412x915" to "w412dp-h915dp-port-%s-420dpi",
+            "480x1067" to "w480dp-h1067dp-port-%s-360dpi",
             "673x841" to "w673dp-h841dp-port-%s-420dpi",
             "800x1280" to "w800dp-h1280dp-port-%s-240dpi",
             "1280x800" to "w1280dp-h800dp-land-%s-240dpi",

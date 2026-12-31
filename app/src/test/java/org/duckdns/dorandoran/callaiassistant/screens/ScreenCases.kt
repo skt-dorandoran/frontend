@@ -2,6 +2,7 @@ package org.duckdns.dorandoran.callaiassistant.screens
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.padding
@@ -10,7 +11,11 @@ import androidx.compose.runtime.Composer
 import androidx.compose.runtime.currentComposer
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -55,6 +60,7 @@ class ScreenCase(
     val content: (@Composable () -> Unit)? = null,
     val hidesNavigationBar: Boolean = false,
     val keyboardHeightDp: Int = 0,
+    val extras: Intent.() -> Unit = {},
     val prepare: (Context) -> Unit = {},
     val act: ComposeTestRule.() -> Unit = {}
 ) {
@@ -77,7 +83,7 @@ private fun MainActivityScreen(name: String, actions: Int) {
         .invoke(null, *Array<Any>(actions) { action }, composer, 0)
 }
 
-private fun callViewModel(long: Boolean) = CallViewModel().apply {
+private fun callViewModel(long: Boolean, extra: CallViewModel.() -> Unit = {}) = CallViewModel().apply {
     updateCallInfo("010-0000-0000", "010-0000-0000", "02:05")
     sendMessage("안녕하세요. 진료 예약을 하고 싶어요.", MessageOrigin.TEXT_MODE)
     addRemoteMessage("네, 어느 과로 예약해 드릴까요?")
@@ -90,28 +96,60 @@ private fun callViewModel(long: Boolean) = CallViewModel().apply {
             "목요일 오후 두 시 괜찮으세요?"
         }
     )
+    extra()
 }
 
+/** 추천 답변은 서버 응답으로만 바뀌므로 값을 직접 넣는다. */
+private fun CallViewModel.setSuggestions(first: String, second: String) {
+    listOf("_aiSuggestionTop1" to first, "_aiSuggestionTop2" to second).forEach { (name, text) ->
+        val field = CallViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        (field.get(this) as kotlinx.coroutines.flow.MutableStateFlow<String>).value = text
+    }
+}
+
+private val longSuggestions: CallViewModel.() -> Unit = {
+    setSuggestions(
+        "네, 목요일 오후 두 시로 예약해 주세요. 신분증도 챙겨 갈게요.",
+        "죄송하지만 금요일 오전 열 시로 바꿀 수 있을까요? 그날이 더 편해요."
+    )
+}
+
+private val manyMessages: CallViewModel.() -> Unit = {
+    repeat(4) {
+        addRemoteMessage("처음 오시는 분은 신분증을 꼭 챙겨 오시고, 십오 분 일찍 오셔서 접수해 주세요.")
+        sendMessage("네, 알겠습니다. 주차할 곳도 있나요?", MessageOrigin.TEXT_MODE)
+    }
+}
+
+private fun ComposeTestRule.waitForText(text: String) =
+    waitUntil(10_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
 @Composable
-private fun InCall(state: WebRtcConnectionState, long: Boolean = false) {
+private fun InCall(
+    state: WebRtcConnectionState,
+    long: Boolean = false,
+    number: String = NUMBER,
+    extra: CallViewModel.() -> Unit = {}
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     WebRtcInCallScreen(
-        phoneNumber = NUMBER,
+        phoneNumber = number,
         connectionState = state,
         callDurationSeconds = 125,
         webRtcManager = androidx.compose.runtime.remember { WebRtcManager(context.applicationContext) },
         onEndCall = {},
         enableIntroPromptPlayback = false,
-        viewModel = androidx.compose.runtime.remember { callViewModel(long) }
+        viewModel = androidx.compose.runtime.remember { callViewModel(long, extra) }
     )
 }
 
 @Composable
-private fun Typing() {
+private fun Typing(extra: CallViewModel.() -> Unit = {}) {
     val context = androidx.compose.ui.platform.LocalContext.current
     CallTypingScreen(
         navController = rememberNavController(),
-        viewModel = androidx.compose.runtime.remember { callViewModel(false) },
+        viewModel = androidx.compose.runtime.remember { callViewModel(false, extra) },
         webRtcManager = androidx.compose.runtime.remember { WebRtcManager(context.applicationContext) },
         onEndCall = {}
     )
@@ -194,7 +232,71 @@ val screenCases = listOf(
     ScreenCase(
         "typing-keyboard", hidesNavigationBar = true, keyboardHeightDp = 260,
         prepare = saveReplies, content = { Typing() }
-    )
+    ),
+    // 아래는 내용이 많거나 긴 상태
+    ScreenCase("dialer-last", content = { MainScaffold { DialerScreen(modifier = it, lastCalledNumber = NUMBER) } }),
+    ScreenCase(
+        "dialer-match", prepare = ::fakePhoneData,
+        content = { MainScaffold { DialerScreen(modifier = it, initialPhoneNumber = "0100000000") } },
+        act = { waitForText("행복 병원") }
+    ),
+    ScreenCase(
+        "dialer-match-many", prepare = ::fakePhoneData,
+        content = { MainScaffold { DialerScreen(modifier = it, initialPhoneNumber = "010") } },
+        act = { waitForText("행복 병원") }
+    ),
+    ScreenCase(
+        "dialer-match-long", prepare = ::fakePhoneData,
+        content = { MainScaffold { DialerScreen(modifier = it, initialPhoneNumber = "01000001111") } },
+        act = { waitForText("행복가정의학과의원") }
+    ),
+    ScreenCase(
+        "history-many", prepare = ::fakePhoneData, content = { MainScaffold { CallHistoryScreen(modifier = it) } },
+        act = { waitForText("김하나") }
+    ),
+    ScreenCase(
+        "contact-search-many", ContactSearchResultsActivity::class.java, prepare = ::fakePhoneData,
+        extras = { putExtra(ContactSearchResultsActivity.EXTRA_QUERY, "010") }, act = { waitForText("김하나") }
+    ),
+    ScreenCase("incoming-long", hidesNavigationBar = true, content = {
+        IncomingCallScreen(
+            callerName = "행복가정의학과의원 진료예약 상담창구 김하나 선생님", callerNumber = "010-0000-1111", onAccept = {}, onReject = {}
+        )
+    }),
+    ScreenCase(
+        "call-long-name", hidesNavigationBar = true, prepare = ::fakePhoneData,
+        content = { InCall(WebRtcConnectionState.IN_CALL, number = "01000001111") },
+        act = { waitForText("행복가정의학과의원") }
+    ),
+    ScreenCase("call-suggestions-long", hidesNavigationBar = true, content = {
+        InCall(WebRtcConnectionState.IN_CALL, true, extra = longSuggestions)
+    }),
+    ScreenCase("call-silence", hidesNavigationBar = true, content = {
+        InCall(WebRtcConnectionState.IN_CALL, true, extra = { onSilenceDetected(3.0) })
+    }),
+    ScreenCase("typing-many", hidesNavigationBar = true, prepare = saveReplies, content = {
+        Typing { manyMessages(); longSuggestions() }
+    }),
+    ScreenCase("typing-keypad", hidesNavigationBar = true, content = { Typing() }, act = {
+        // 입력칸 왼쪽의 키패드 버튼에는 이름이 없어 위치로 찾는다.
+        val field = onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+        val buttons = onAllNodes(hasClickAction())
+        val index = buttons.fetchSemanticsNodes().indexOfFirst {
+            it.boundsInRoot.right <= field.left + 1f && field.contains(androidx.compose.ui.geometry.Offset(field.left + 1f, it.boundsInRoot.center.y))
+        }
+        buttons[index].performClick()
+    }),
+    ScreenCase("access-code-error", AccessCodeActivity::class.java, act = {
+        onNode(hasSetTextAction()).performTextInput("0000")
+        onNodeWithText("등록").performScrollTo().performClick()
+        waitForText("다시")
+    }),
+    ScreenCase("intro-prompt-keyboard", CallIntroPromptActivity::class.java, keyboardHeightDp = 260, prepare = {
+        SettingsStore.ensureCallIntroPromptDefaults(it)
+        SettingsStore.setCallIntroPromptEnabled(it, true)
+        SettingsStore.setCallIntroPromptStyle(it, "custom")
+    }),
+    ScreenCase("one-click-keyboard", OneClickReplyActivity::class.java, keyboardHeightDp = 260, prepare = saveReplies)
 )
 
 /** 메인 화면의 바탕. 최근 기록은 배경과 글자색을 여기서 받는다. */
