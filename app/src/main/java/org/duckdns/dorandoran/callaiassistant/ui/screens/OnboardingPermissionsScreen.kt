@@ -1,5 +1,7 @@
 package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.R
 
 // ▼▼▼ [중요] 이미 존재하는 Activity 파일들을 Import 합니다 ▼▼▼
@@ -46,12 +49,6 @@ private object FigmaStyle {
         Font(R.font.pretendard_bold, FontWeight.Bold)
     )
 
-    val MainNavy = Color(0xFF323683)
-    val BlackText = Color(0xFF000000)
-    val Blue = Color(0xFF4C6FFF)
-    val GrayText = Color(0xFF858C9F)
-    val BoxBg = Color(0xFFF4F5F9)
-
     val HeaderBaseStyle = androidx.compose.ui.text.TextStyle(
         fontFamily = Pretendard,
         fontSize = 29.sp,
@@ -63,16 +60,14 @@ private object FigmaStyle {
         fontFamily = Pretendard,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
-        lineHeight = 20.sp,
-        color = GrayText
+        lineHeight = 20.sp
     )
 
     val ItemDescStyle = androidx.compose.ui.text.TextStyle(
         fontFamily = Pretendard,
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
-        lineHeight = 18.sp,
-        color = GrayText
+        lineHeight = 18.sp
     )
 }
 
@@ -89,6 +84,7 @@ fun OnboardingPermissionsScreen(
     onAgreeComplete: () -> Unit
 ) {
     val context = LocalContext.current
+    val colors = LocalAppColors.current
 
     // ▼▼▼ [핵심] 기존 Activity들을 여기에 연결합니다 ▼▼▼
     val items = remember {
@@ -125,7 +121,7 @@ fun OnboardingPermissionsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(colors.background)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = 24.dp)
@@ -136,8 +132,8 @@ fun OnboardingPermissionsScreen(
         // 헤더
         Text(
             text = buildAnnotatedString {
-                withStyle(style = SpanStyle(color = FigmaStyle.MainNavy)) { append("T.mate \n") }
-                withStyle(style = SpanStyle(color = FigmaStyle.BlackText)) { append("원활한 통화를 위해\n약관에 동의가 필요합니다") }
+                withStyle(style = SpanStyle(color = colors.textBrand)) { append("T.mate \n") }
+                withStyle(style = SpanStyle(color = colors.textStrong)) { append("원활한 통화를 위해\n약관에 동의가 필요합니다") }
             },
             style = FigmaStyle.HeaderBaseStyle,
             modifier = Modifier.width(290.dp)
@@ -149,9 +145,9 @@ fun OnboardingPermissionsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(60.dp)
+                .heightIn(min = 60.dp)
                 .clip(RoundedCornerShape(11.dp))
-                .background(FigmaStyle.BoxBg)
+                .background(colors.consentBox)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -165,7 +161,7 @@ fun OnboardingPermissionsScreen(
             Icon(
                 imageVector = Icons.Filled.CheckCircle,
                 contentDescription = null,
-                tint = if (allChecked) FigmaStyle.Blue else Color(0xFFDDDDDD),
+                tint = if (allChecked) colors.accentOnboarding else colors.checkOff,
                 modifier = Modifier.size(24.dp)
             )
             Spacer(modifier = Modifier.width(12.dp))
@@ -174,7 +170,7 @@ fun OnboardingPermissionsScreen(
                 fontFamily = FigmaStyle.Pretendard,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 17.sp,
-                color = FigmaStyle.BlackText
+                color = colors.textStrong
             )
         }
 
@@ -186,7 +182,7 @@ fun OnboardingPermissionsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(60.dp)
+                        .heightIn(min = 60.dp)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -199,7 +195,7 @@ fun OnboardingPermissionsScreen(
                     Icon(
                         imageVector = Icons.Filled.CheckCircle,
                         contentDescription = null,
-                        tint = if (item.checked) FigmaStyle.Blue else Color(0xFFDDDDDD),
+                        tint = if (item.checked) colors.accentOnboarding else colors.checkOff,
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -207,15 +203,16 @@ fun OnboardingPermissionsScreen(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Text(text = item.title, style = FigmaStyle.ItemTitleStyle)
+                        Text(text = item.title, style = FigmaStyle.ItemTitleStyle, color = colors.textConsent)
                         Spacer(modifier = Modifier.height(2.dp))
-                        Text(text = item.description, style = FigmaStyle.ItemDescStyle)
+                        Text(text = item.description, style = FigmaStyle.ItemDescStyle, color = colors.textConsent)
                     }
 
                     // ★★★ [여기] 화살표 클릭 시 기존 Activity로 이동하는 코드 ★★★
                     Box(
                         modifier = Modifier
-                            .size(40.dp)
+                            .width(40.dp)
+                            .heightIn(min = 40.dp)
                             .clickable {
                                 // DetailActivity가 등록되어 있다면 Intent로 이동
                                 if (item.detailActivity != null) {
@@ -228,7 +225,7 @@ fun OnboardingPermissionsScreen(
                         Text(
                             text = "›",
                             fontSize = 24.sp,
-                            color = Color(0xFFDDDDDD)
+                            color = colors.checkOff
                         )
                     }
                 }
@@ -242,11 +239,11 @@ fun OnboardingPermissionsScreen(
         // 버튼
         Button(
             onClick = onAgreeComplete,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
             enabled = true,
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = FigmaStyle.Blue,
+                containerColor = colors.accentOnboarding,
                 disabledContainerColor = Color(0xFFE5E5EA),
                 contentColor = Color.White,
                 disabledContentColor = Color(0xFFC7C7CC)

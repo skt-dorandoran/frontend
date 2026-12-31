@@ -1,5 +1,7 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
 import org.duckdns.dorandoran.callaiassistant.R
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
 import org.duckdns.dorandoran.callaiassistant.util.formatPhoneNumberByRule
@@ -45,12 +48,13 @@ fun IncomingCallScreen(
     onAccept: () -> Unit,
     onReject: () -> Unit
 ) {
-    val backgroundColor = Color(0xFFF8FBFF)
-    val primaryTextColor = Color.Black
-    val subtitleColor = Color(0xFF777B83)
-    val phoneNumberColor = Color(0xFF73777F)
+    val colors = LocalAppColors.current
+    val backgroundColor = colors.callBackground
+    val primaryTextColor = colors.textStrong
+    val subtitleColor = colors.textIncoming
+    val phoneNumberColor = colors.textMuted
     val rejectColor = Color(0xFFEF3D3D)
-    val acceptColor = Color(0xFF11C56F)
+    val acceptColor = colors.accept
 
     Column(
         modifier = modifier
@@ -63,6 +67,8 @@ fun IncomingCallScreen(
     ) {
         Column(
             modifier = Modifier
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
                 .fillMaxWidth()
                 .padding(top = 83.dp),
             horizontalAlignment = Alignment.CenterHorizontally

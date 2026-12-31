@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import androidx.compose.foundation.layout.navigationBarsPadding
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -75,6 +76,7 @@ private fun TermsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
             ) {
                 Text(
                     text = "1. 제공받는 자\n- 통화 음성·텍스트 처리 협력사(국내/외 클라우드 또는 AI 처리 사업자)\n\n2. 제공 목적\n- 통화 음성의 텍스트 변환 및 요약·분석 기능 제공\n- 서비스 품질 개선 및 오류 분석\n\n3. 제공 항목\n- 통화 음성 데이터, 변환된 텍스트, 통화 시간 정보, 기기·앱 기본 정보\n\n4. 보유 및 이용 기간\n- 제공 목적 달성 후 지체 없이 삭제\n- 법령에 의해 보존이 필요한 경우 해당 기간 동안 보관\n\n5. 동의 거부 권리\n- 이용자는 제3자 제공 동의를 거부할 수 있으나, 거부 시 관련 기능 이용이 제한될 수 있습니다.",
