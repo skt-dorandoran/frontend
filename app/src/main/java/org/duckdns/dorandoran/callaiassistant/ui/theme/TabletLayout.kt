@@ -38,12 +38,15 @@ val LocalTabletLayout = compositionLocalOf { TabletLayout.NONE }
 val LocalInDetailPane = compositionLocalOf { false }
 
 /** 넓은 화면에서 글과 버튼이 지나치게 길어지지 않게 가운데로 모은다. 휴대폰에서는 달라지는 것이 없다. */
-fun Modifier.readableWidth(max: Dp = 560.dp): Modifier =
+fun Modifier.readableWidth(max: Dp = 600.dp): Modifier =
     wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = max).fillMaxWidth()
 
-/** 태블릿 자막은 휴대폰의 1.6배다. 시스템 글자를 이미 키웠으면 1.3배까지 줄인다. */
-fun Density.tabletCaptionScale(layout: TabletLayout): Float =
-    if (layout == TabletLayout.NONE) 1f else 1.6f - 0.3f * (fontScale - 1f).coerceIn(0f, 1f)
+/** 태블릿 자막은 휴대폰의 1.6배, 짧은 변이 720dp 이상이면 2배다. 시스템 글자를 이미 키웠으면 0.3배만큼 줄인다. */
+fun Density.tabletCaptionScale(layout: TabletLayout, shortSide: Dp): Float {
+    if (layout == TabletLayout.NONE) return 1f
+    val scale = if (shortSide >= 720.dp) 2f else 1.6f
+    return scale - 0.3f * (fontScale - 1f).coerceIn(0f, 1f)
+}
 
 /** 휴대폰은 매니페스트의 세로 고정을 그대로 쓰고, 가장 짧은 변이 600dp 이상일 때만 돌릴 수 있게 한다. */
 @Composable

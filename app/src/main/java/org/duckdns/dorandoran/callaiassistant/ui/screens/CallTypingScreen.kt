@@ -1,5 +1,8 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import org.duckdns.dorandoran.callaiassistant.ui.components.atMostRemaining
 import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
 import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
@@ -406,7 +409,18 @@ fun CallTypingScreen(
             sideBySide = isSideBySide,
             modifier = Modifier
                 .weight(1f)
-                .then(if (isSideBySide) Modifier.background(colors.panel).imePadding() else Modifier),
+                .then(
+                    if (isSideBySide) {
+                        Modifier
+                            .drawBehind {
+                                val left = size.width * (1f - SIDE_PANEL_FRACTION)
+                                drawRect(colors.panel, topLeft = Offset(left, 0f), size = Size(size.width - left, size.height))
+                            }
+                            .imePadding()
+                    } else {
+                        Modifier
+                    }
+                ),
             notice = {
             aiNotice?.let {
                 AiNoticeBanner(
@@ -470,7 +484,9 @@ fun CallTypingScreen(
                     // 추천 답변이 길어도 대화가 보일 자리를 남긴다.
                     .atMostRemaining { height -> height - with(density) { 40.dp.roundToPx() } }
                     .verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, top = if (isSideBySide) 20.dp else 0.dp, bottom = 4.dp),
+                    // 가로에서는 숫자 키패드가 추천 답변 자리까지 올라오므로 그동안 가린다.
+                    .alpha(if (isSideBySide && isInlineKeypadVisible) 0f else 1f)
+                    .padding(start = 16.dp, end = 16.dp, top = if (isSideBySide) 4.dp else 0.dp, bottom = 4.dp),
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {

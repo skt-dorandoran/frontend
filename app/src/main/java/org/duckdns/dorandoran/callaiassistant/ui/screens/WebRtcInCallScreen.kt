@@ -1,5 +1,6 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.windowShortSide
 import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
 import org.duckdns.dorandoran.callaiassistant.ui.theme.tabletCaptionScale
 import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
@@ -653,7 +654,7 @@ fun WebRtcInCallScreen(
 
     val tablet = LocalTabletLayout.current
     val isSideBySide = tablet == TabletLayout.SIDE_BY_SIDE
-    val captionTextScale = textScale * LocalDensity.current.tabletCaptionScale(tablet)
+    val captionTextScale = textScale * LocalDensity.current.tabletCaptionScale(tablet, windowShortSide())
 
     Box(
         modifier = modifier
@@ -778,7 +779,10 @@ fun WebRtcInCallScreen(
                                         .verticalScroll(captionScroll),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    aiNotice?.let { AiNoticeBanner(notice = it, textScale = textScale) }
+                                    aiNotice?.let {
+                                        AiNoticeBanner(notice = it, textScale = textScale)
+                                        if (tablet != TabletLayout.NONE) Spacer(modifier = Modifier.height(16.dp))
+                                    }
                                     // 한 줄일 때의 줄 높이로는 여러 줄 자막의 글자가 서로 붙는다.
                                     var isCaptionWrapped by remember { mutableStateOf(false) }
                                     Text(
@@ -857,7 +861,8 @@ fun WebRtcInCallScreen(
                         } else if (callScreenState == CallScreenState.KEYPAD) {
                             Modifier.fractionHeight(
                                 fraction = if (tablet == TabletLayout.NONE) 0.75f else 0f,
-                                minHeight = panelInset + controlsHeight + KeypadFit.Default.height + 12.dp,
+                                minHeight = panelInset + controlsHeight + KeypadFit.Default.height +
+                                    if (tablet == TabletLayout.NONE) 12.dp else 44.dp,
                                 reserve = 8.dp
                             )
                         } else {
@@ -873,7 +878,11 @@ fun WebRtcInCallScreen(
                                 minHeight = if (tablet != TabletLayout.NONE) tabletPanelHeight else panelInset + controlsHeight + 27.dp +
                                     with(density) { if (largeFontScale > 1f) maxOf(48.3.dp, 44.sp.toDp()) else 48.3.dp },
                                 reserve = if (showsCaption) {
-                                    with(density) { (captionLineHeight(captionTextScale) * 2).toDp() }
+                                    with(density) {
+                                    // 태블릿에서는 여러 줄 자막이 세 줄까지 보이게 하고 판 안을 스크롤한다.
+                                    val lines = if (tablet == TabletLayout.NONE) 2f else 3 * 1.3f
+                                    (captionLineHeight(captionTextScale) * lines).toDp()
+                                    }
                                 } else {
                                     0.dp
                                 }

@@ -1,5 +1,8 @@
 package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalTabletLayout
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
@@ -214,6 +217,7 @@ fun CallHistoryItem(
     onClick: () -> Unit,
     pretendardFont: FontFamily = FontFamily.Default
 ) {
+    val isTablet = LocalTabletLayout.current != TabletLayout.NONE
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -249,6 +253,9 @@ fun CallHistoryItem(
                 if (call.contactName != null && call.phoneNumber.isNotBlank()) {
                     Text(
                         text = call.phoneNumber,
+                        // 태블릿의 좁은 칸에서 큰 글자로 봐도 번호가 두 줄로 나뉘지 않게 한다.
+                        maxLines = if (isTablet) 1 else Int.MAX_VALUE,
+                        autoSize = if (isTablet) TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 12.sp) else null,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = pretendardFont
                         ),

@@ -85,5 +85,12 @@ fun windowHeight(): Dp {
     return with(LocalDensity.current) { height.toDp() }
 }
 
+/** 창의 짧은 변 */
+@Composable
+fun windowShortSide(): Dp {
+    val size = LocalWindowInfo.current.containerSize
+    return with(LocalDensity.current) { min(size.width, size.height).toDp() }
+}
+
 /** 큰 글자용 배치로 바꿀지 정하는 배율. 화면을 줄이면서 생기는 보정(최대 1.17)은 큰 글자로 보지 않는다. */
 val Density.largeFontScale: Float get() = if (fontScale <= 1.2f) 1f else fontScale
