@@ -127,6 +127,13 @@ private val manyMessages: CallViewModel.() -> Unit = {
     }
 }
 
+/** 목록에서 항목을 고른 뒤 다시 맨 위로 올려 제목까지 함께 캡처한다. */
+private fun ComposeTestRule.openSetting(title: String) {
+    onNodeWithText(title).performScrollTo().performClick()
+    waitForIdle()
+    if (onAllNodesWithText("설정").fetchSemanticsNodes().isNotEmpty()) onNodeWithText("설정").performScrollTo()
+}
+
 private fun ComposeTestRule.waitForText(text: String) =
     waitUntil(30_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
@@ -318,13 +325,13 @@ val screenCases = listOf(
         MainScaffold { HomeScreen(selectedTab = 0, onSelectTab = {}, modifier = it, initialPhoneNumber = "010") }
     }, act = { waitForText("검색 결과") }),
     ScreenCase("tablet-settings-reply", SettingsActivity::class.java, prepare = saveReplies, act = {
-        onNodeWithText("원클릭 답변").performScrollTo().performClick()
+        openSetting("원클릭 답변")
     }),
     ScreenCase("tablet-settings-permissions", SettingsActivity::class.java, act = {
-        onNodeWithText("통화 필수 권한").performScrollTo().performClick()
+        openSetting("통화 필수 권한")
     }),
     ScreenCase("tablet-settings-number", SettingsActivity::class.java, keyboardHeightDp = 260, act = {
-        onNodeWithText("내 번호 설정").performScrollTo().performClick()
+        openSetting("내 번호 설정")
     }),
     ScreenCase("one-click-keyboard", OneClickReplyActivity::class.java, keyboardHeightDp = 260, prepare = saveReplies)
 )
