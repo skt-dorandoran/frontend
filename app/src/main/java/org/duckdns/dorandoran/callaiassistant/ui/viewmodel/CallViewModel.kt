@@ -1,5 +1,8 @@
 package org.duckdns.dorandoran.callaiassistant.ui.viewmodel
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -113,7 +116,13 @@ class CallViewModel : ViewModel() {
     private var activeSessionId: Long = 0L
     private var activeSessionKey: String = ""
 
+    /** 자리가 모자라 접은 안내와 빠른 문구를 사용자가 펼쳤는지. 두 통화 화면이 함께 쓰고 통화가 바뀌면 처음으로 돌아간다. */
+    var isNoticeOpened by mutableStateOf(false)
+    var isQuickRepliesOpened by mutableStateOf(false)
+
     fun clearHistory() {
+        isNoticeOpened = false
+        isQuickRepliesOpened = false
         _messages.value = emptyList()
         _aiCorrectionDraftText.value = ""
         _aiCorrectionRecording.value = false

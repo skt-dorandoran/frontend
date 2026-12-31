@@ -15,8 +15,10 @@ enum class AuthState {
     REJECTED
 }
 
-/** AI 기능(자막, 추천 답변, 보정, 음성 클론)을 쓸 수 없는 이유 */
+/** 통화 중 소리나 AI 기능(자막, 추천 답변, 보정, 음성 클론)을 쓸 수 없는 이유 */
 enum class AiNotice(val message: String, val blocksCaptions: Boolean) {
+    /** 통화 연결이 끊겨 다시 잇는 중. 다른 안내보다 먼저 보여 준다. */
+    RECONNECTING("다시 연결하고 있어요. 지금은 소리가 전달되지 않아요.", true),
     CODE_REQUIRED(
         "접속 코드를 등록하지 않아 자막과 AI 기능을 쓸 수 없어요. 통화가 끝난 뒤 설정 > 접속 코드에서 등록해 주세요.",
         true
