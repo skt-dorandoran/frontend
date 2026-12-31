@@ -47,6 +47,7 @@ window.stats = async () => {
   });
   return r;
 };
+null;  // 마지막 값이 함수면 evaluate가 실행해 버린다.
 """
 
 
