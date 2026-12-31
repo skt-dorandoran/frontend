@@ -1,7 +1,8 @@
 package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
+import org.duckdns.dorandoran.callaiassistant.ui.theme.windowHeight
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.LinearEasing
@@ -76,11 +77,12 @@ fun InCallScreen(
     val textScale = remember { SettingsStore.getCallTextScale(context) }
 
     // 모든 내용이 들어가지 않는 높이면 스크롤한다.
-    val needsScroll = LocalConfiguration.current.screenHeightDp < 330 + 230 * LocalDensity.current.fontScale
+    val needsScroll = windowHeight() < (330 + 230 * LocalDensity.current.fontScale).dp
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .readableWidth()
             .then(if (needsScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,

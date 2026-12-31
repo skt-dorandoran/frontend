@@ -7,6 +7,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.util.Log
+import org.duckdns.dorandoran.callaiassistant.CallListeningService
 
 /**
  * WebRTC 통화용 오디오 관리 (AppRTCAudioManager 패턴 기반)
@@ -36,6 +37,7 @@ class CallAudioManager(private val context: Context) {
             refreshRoute()
             return
         }
+        CallListeningService.setCallInProgress(context, true)
         try {
             savedAudioMode = audioManager.mode
             manualSpeakerEnabled = false
@@ -54,6 +56,7 @@ class CallAudioManager(private val context: Context) {
      * 통화 종료 시 호출. 원래 오디오 모드 복원.
      */
     fun stop() {
+        CallListeningService.setCallInProgress(context, false)
         try {
             unregisterAudioDeviceCallback()
             abandonAudioFocus()

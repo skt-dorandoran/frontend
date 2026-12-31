@@ -1,11 +1,14 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
 import android.os.IBinder
 import android.content.Context
 import android.os.PowerManager
@@ -34,10 +37,45 @@ class CallListeningService : Service() {
         const val EXTRA_ROOM_ID = "room_id"
         const val EXTRA_CALLER_NUMBER = "caller_number"
         private const val INCOMING_DEBOUNCE_MS = 1500L
+        private const val RINGING_TIMEOUT_MS = 60_000L
         private var lastIncomingCallId: String? = null
         private var lastIncomingAt: Long = 0L
+
+        @Volatile
+        private var callInProgress = false
+        private var instance: CallListeningService? = null
+
+        /**
+         * 통화가 시작되거나 끝났음을 알린다. 통화 중에는 앱을 내려도 마이크가 끊기지 않도록 서비스에 마이크 종류를 더한다.
+         * 마이크 종류는 앱이 보일 때만 더할 수 있으므로 통화 화면이 떠 있는 동안 부른다. 메인 스레드에서 부른다.
+         */
+        fun setCallInProgress(context: Context, inProgress: Boolean) {
+            callInProgress = inProgress
+            if (!inProgress) {
+                instance?.enterForeground()
+                return
+            }
+            try {
+                context.startForegroundService(Intent(context, CallListeningService::class.java))
+            } catch (e: IllegalStateException) {
+                // 앱이 백그라운드라 시작할 수 없다. 통화는 서비스 없이 계속한다.
+                android.util.Log.w("CallListeningService", "Cannot start service for call: ${e.message}")
+            }
+        }
+
+        internal fun foregroundTypes(callInProgress: Boolean, canRecord: Boolean): Int =
+            if (callInProgress && canRecord) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            } else {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+            }
     }
         private var wakeLock: PowerManager.WakeLock? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CALL_HANDLED) {
@@ -52,20 +90,7 @@ class CallListeningService : Service() {
             return START_STICKY
         }
         createNotificationChannel()
-        try {
-            startForeground(NOTIFICATION_ID, createNotification())
-        } catch (e: android.app.ForegroundServiceStartNotAllowedException) {
-            android.util.Log.w(
-                "CallListeningService",
-                "startForeground not allowed; stopping service: ${e.message}"
-            )
-            stopSelf()
-            return START_NOT_STICKY
-        } catch (e: Exception) {
-            android.util.Log.w(
-                "CallListeningService",
-                "startForeground failed; stopping service: ${e.message}"
-            )
+        if (!enterForeground()) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -75,9 +100,30 @@ class CallListeningService : Service() {
         return START_REDELIVER_INTENT
     }
 
-    private fun stopIncomingNotification() {
+    /** 지금 상태에 맞는 종류로 포그라운드 서비스를 시작하거나 종류를 바꾼다. 시작하지 못하면 false. */
+    private fun enterForeground(): Boolean {
+        val canRecord = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val types = foregroundTypes(callInProgress, canRecord)
+        // 마이크 종류를 쓸 수 없는 상태면 전화 종류만으로 시작한다. startForeground를 부르지 못하면 앱이 종료된다.
+        return tryStartForeground(types) ||
+            (types != ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL &&
+                tryStartForeground(ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL))
+    }
+
+    private fun tryStartForeground(types: Int): Boolean =
         try {
-            startForeground(NOTIFICATION_ID, createNotification())
+            startForeground(NOTIFICATION_ID, createNotification(), types)
+            true
+        } catch (e: Exception) {
+            android.util.Log.w("CallListeningService", "startForeground failed: types=$types, ${e.message}")
+            false
+        }
+
+    private fun stopIncomingNotification() {
+        createNotificationChannel()
+        enterForeground()
+        releaseWakeLock()
+        try {
             val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             notificationManager.cancel(NOTIFICATION_ID + 1)
             android.util.Log.d("CallListeningService", "Incoming notification cleared")
@@ -89,12 +135,17 @@ class CallListeningService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        instance = null
         (application as? CallApp)?.callSignalingManager?.apply {
             // onIncomingCallReceived는 null로 설정하지 않음 (다시 시작될 때 필요)
             stopListening()
         }
-        wakeLock?.takeIf { it.isHeld }?.release()
+        releaseWakeLock()
         super.onDestroy()
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.takeIf { it.isHeld }?.release()
     }
 
     private fun setupIncomingListener() {
@@ -113,6 +164,7 @@ class CallListeningService : Service() {
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun showIncomingCall(callId: String, roomId: String, callerNumber: String) {
         createIncomingCallChannel()
         persistLatestCallNumber(callerNumber)
@@ -125,7 +177,8 @@ class CallListeningService : Service() {
         lastIncomingAt = now
         android.util.Log.d("CallListeningService", "showIncomingCall")
         
-        // WakeLock 획득 - 기기 화면 켜기
+        // 전체 화면 알림이 꺼져 있으면 수신 화면이 열리지 않으므로, 울리는 동안 화면을 직접 켜 둔다.
+        // 폐기 표시된 플래그지만 잠금 화면 알림만 뜰 때 화면을 켜는 대체 API가 없다.
         val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
         val lock = wakeLock ?: powerManager.newWakeLock(
             PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
@@ -133,7 +186,7 @@ class CallListeningService : Service() {
         ).apply {
             setReferenceCounted(false)
         }.also { wakeLock = it }
-        lock.acquire(3000L) // 3초간 유지
+        lock.acquire(RINGING_TIMEOUT_MS)
         
         fun inCallIntent(intentAction: String) = Intent(this, InCallActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -174,19 +227,6 @@ class CallListeningService : Service() {
             .setImportant(true)
             .build()
 
-        val contentIntent = MainActivity.internalIntent(this).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            action = ACTION_INCOMING_CALL
-            putExtra(EXTRA_CALL_ID, callId)
-            putExtra(EXTRA_ROOM_ID, roomId)
-            putExtra(EXTRA_CALLER_NUMBER, callerNumber)
-        }
-        
-        val contentPendingIntent = PendingIntent.getActivity(
-            this, 1, contentIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        
         val notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         val notification = NotificationCompat.Builder(this, CHANNEL_ID_INCOMING)
             .setContentTitle("전화가 왔어요")
@@ -196,9 +236,9 @@ class CallListeningService : Service() {
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setFullScreenIntent(fullScreenPendingIntent, true)
-            .setContentIntent(contentPendingIntent)
+            .setContentIntent(fullScreenPendingIntent)
             .setAutoCancel(false)
-            .setTimeoutAfter(60000)
+            .setTimeoutAfter(RINGING_TIMEOUT_MS)
             .setSound(android.provider.Settings.System.DEFAULT_RINGTONE_URI)
             .setVibrate(longArrayOf(0, 500, 200, 500))
             .setLights(-0x10000, 1000, 1000)

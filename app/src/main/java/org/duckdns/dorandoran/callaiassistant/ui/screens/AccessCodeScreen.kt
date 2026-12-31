@@ -1,5 +1,6 @@
 package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -60,7 +61,7 @@ internal fun accessCodeError(result: AuthResult): String? = when (result) {
 /** 접속 코드 입력. 코드는 화면이 떠 있는 동안에만 메모리에 두고 저장하지 않는다. */
 @Composable
 fun AccessCodeScreen(
-    skipLabel: String,
+    skipLabel: String?,
     onSkip: () -> Unit,
     onRegistered: () -> Unit,
     modifier: Modifier = Modifier
@@ -90,6 +91,7 @@ fun AccessCodeScreen(
         modifier = modifier
             .fillMaxSize()
             .background(colors.background)
+            .readableWidth()
             .systemBarsPadding()
             .imePadding()
             .verticalScroll(rememberScrollState())
@@ -107,7 +109,7 @@ fun AccessCodeScreen(
         Spacer(modifier = Modifier.height(12.dp))
         Text(
             text = "서비스 운영자에게 받은 코드를 입력하면 자막, 추천 답변, AI 보정, 음성 클론을 쓸 수 있어요. " +
-                "등록하지 않아도 전화는 걸고 받을 수 있어요.",
+                "등록해야 전화를 걸고 받을 수 있어요.",
             fontFamily = PretendardFamily,
             fontSize = 15.sp,
             lineHeight = 22.sp,
@@ -169,14 +171,16 @@ fun AccessCodeScreen(
                 fontWeight = FontWeight.SemiBold
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        TextButton(
-            onClick = onSkip,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-        ) {
-            Text(text = skipLabel, fontFamily = PretendardFamily, fontSize = 15.sp, color = colors.textGuide)
+        if (skipLabel != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            TextButton(
+                onClick = onSkip,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+            ) {
+                Text(text = skipLabel, fontFamily = PretendardFamily, fontSize = 15.sp, color = colors.textGuide)
+            }
         }
     }
 }

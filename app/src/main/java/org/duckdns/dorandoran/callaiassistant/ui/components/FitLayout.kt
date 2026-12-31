@@ -78,3 +78,8 @@ fun Modifier.pullUp(distance: Dp): Modifier = layout { measurable, constraints -
     val placeable = measurable.measure(constraints.copy(maxHeight = constraints.maxHeight + shift))
     layout(placeable.width, (placeable.height - shift).coerceAtLeast(0)) { placeable.place(0, -shift) }
 }
+
+fun Modifier.atMostRemaining(limit: (Int) -> Int): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(maxHeight = limit(constraints.maxHeight).coerceAtLeast(0)))
+    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}

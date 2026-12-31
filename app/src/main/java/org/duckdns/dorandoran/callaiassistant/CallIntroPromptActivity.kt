@@ -1,5 +1,7 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalInDetailPane
+import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.union
 import android.os.Bundle
@@ -66,7 +68,7 @@ class CallIntroPromptActivity : ComponentActivity() {
 }
 
 @Composable
-private fun CallIntroPromptContent(
+internal fun CallIntroPromptContent(
     onBack: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -95,6 +97,7 @@ private fun CallIntroPromptContent(
         androidx.compose.foundation.lazy.LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
+                .readableWidth()
                 .statusBarsPadding(),
             horizontalAlignment = Alignment.Start,
             contentPadding = WindowInsets.ime.union(WindowInsets.navigationBars).asPaddingValues()
@@ -106,18 +109,20 @@ private fun CallIntroPromptContent(
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "뒤로가기",
-                            tint = LocalAppColors.current.textStrong
-                        )
-                    }
+                    if (!LocalInDetailPane.current) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.size(24.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = "뒤로가기",
+                                tint = LocalAppColors.current.textStrong
+                            )
+                        }
 
-                    Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
 
                     Text(
                         text = "통화 시작 안내 멘트",

@@ -1,5 +1,7 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalInDetailPane
+import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -55,9 +57,10 @@ class VoiceCloneSettingsActivity : ComponentActivity() {
 }
 
 @Composable
-private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
+internal fun VoiceCloneSettingsContent(onBack: () -> Unit) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val inDetailPane by rememberUpdatedState(LocalInDetailPane.current)
     var isVoiceCloneEnabled by remember { mutableStateOf(SettingsStore.isVoiceCloneEnabled(context)) }
     val voiceIdFlow = remember { MutableStateFlow(VoiceCloneStore.getVoiceId(context)) }
 
@@ -90,7 +93,7 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
 
     DisposableEffect(Unit) {
         onDispose {
-            if (activity?.isFinishing == true && currentEnabled && !currentTrained) {
+            if ((inDetailPane || activity?.isFinishing == true) && currentEnabled && !currentTrained) {
                 SettingsStore.setVoiceCloneEnabled(context, false)
             }
         }
@@ -113,7 +116,7 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
         onBack()
     }
 
-    BackHandler {
+    BackHandler(enabled = !LocalInDetailPane.current) {
         handleBack()
     }
 
@@ -124,6 +127,7 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .readableWidth()
                 .statusBarsPadding(),
             horizontalAlignment = Alignment.Start
         ) {
@@ -134,17 +138,19 @@ private fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                     .padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
-                    onClick = { handleBack() },
-                    modifier = Modifier.size(24.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        contentDescription = "뒤로가기",
-                        tint = LocalAppColors.current.textStrong
-                    )
+                if (!LocalInDetailPane.current) {
+                    IconButton(
+                        onClick = { handleBack() },
+                        modifier = Modifier.size(24.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                            contentDescription = "뒤로가기",
+                            tint = LocalAppColors.current.textStrong
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "음성 클론",
                     style = MaterialTheme.typography.titleMedium.copy(

@@ -1,5 +1,7 @@
 package org.duckdns.dorandoran.callaiassistant.screens
 
+import androidx.test.core.app.ApplicationProvider
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.ui.geometry.Offset
@@ -26,14 +28,16 @@ import java.io.File
 
 /** 작은 버튼의 중심에서 20dp 떨어진 곳을 눌러 48dp 터치 영역이 있는지 확인한다. */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = ScreenTestApp::class, qualifiers = "w360dp-h780dp-xxhdpi")
+@Config(sdk = [35], application = ScreenTestApp::class, qualifiers = "w320dp-h640dp-xxhdpi")
 class TouchTargetTest {
     @get:Rule
     val rule = createEmptyComposeRule()
 
     private fun tapOutside(description: String) {
+        // 화면을 줄여 그려도 실제 48dp를 지키는지 보려고 기기의 밀도로 잰다.
+        val distance = 20 * ApplicationProvider.getApplicationContext<Context>().resources.displayMetrics.density
         rule.onNode(hasContentDescription(description)).performTouchInput {
-            click(center + Offset(0f, 20 * density))
+            click(center + Offset(0f, distance))
         }
         rule.waitForIdle()
     }

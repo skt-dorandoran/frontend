@@ -1,5 +1,15 @@
 ﻿package org.duckdns.dorandoran.callaiassistant.ui.screens
 
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import org.duckdns.dorandoran.callaiassistant.ui.components.atMostRemaining
+import org.duckdns.dorandoran.callaiassistant.ui.theme.readableWidth
+import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
+import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalTabletLayout
+import org.duckdns.dorandoran.callaiassistant.ui.components.SIDE_PANEL_FRACTION
+import org.duckdns.dorandoran.callaiassistant.ui.components.TypingPanes
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
@@ -72,11 +82,13 @@ import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.MessageOrigin
 import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.ChatMessage
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTtsApi
+import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcConnectionState
 import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcManager
 import org.duckdns.dorandoran.callaiassistant.util.ContactLookupUtil
 import org.duckdns.dorandoran.callaiassistant.util.rememberContactsVersion
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -102,6 +114,8 @@ fun CallTypingScreen(
     val messages by viewModel.messages.collectAsState()
     var inputText by remember { mutableStateOf(TextFieldValue()) }
     val colors = LocalAppColors.current
+    val tablet = LocalTabletLayout.current
+    val isSideBySide = tablet == TabletLayout.SIDE_BY_SIDE
     val typingBodyBackground = colors.typingBackground
     val context = LocalContext.current
     val contactsVersion = rememberContactsVersion(context)
@@ -130,6 +144,9 @@ fun CallTypingScreen(
     val aiSuggestionTop2 by viewModel.aiSuggestionTop2.collectAsState()
     val isRefreshingAiSuggestions by viewModel.isRefreshingAiSuggestions.collectAsState()
     val remoteAudioLevel by webRtcManager.remoteAudioLevel.collectAsState()
+    val isRemoteSpeaking by webRtcManager.isRemoteSpeaking.collectAsState()
+    val connectionState by webRtcManager.connectionState.collectAsState()
+    val silenceIntervention by viewModel.silenceIntervention.collectAsState()
     val sharedSuggestions = listOf(aiSuggestionTop1, aiSuggestionTop2)
     val typingHeaderDisplayInfo by produceState(
         initialValue = ContactLookupUtil.DisplayInfo(primary = callInfo.phoneNumber.ifBlank { "상대방" }, secondary = ""),
@@ -213,6 +230,55 @@ fun CallTypingScreen(
             }
         } else {
             markSendDone()
+        }
+    }
+
+    // 침묵 안내. 조건과 간격은 음성 통화 화면과 같고, 내 글을 읽어 주는 중에는 재생하지 않는다.
+    LaunchedEffect(silenceIntervention.eventId, connectionState, isRemoteSpeaking) {
+        if (!silenceIntervention.visible || silenceIntervention.eventId <= 0L) return@LaunchedEffect
+        if (!SettingsStore.isSilenceInterventionTtsEnabled(context) ||
+            connectionState != WebRtcConnectionState.IN_CALL ||
+            isRemoteSpeaking || isSendingMessage || !isTtsReady
+        ) {
+            viewModel.dismissSilenceIntervention()
+            return@LaunchedEffect
+        }
+        val text = silenceIntervention.interventionText.ifBlank { "잠시만요" }
+        try {
+            webRtcManager.markInterventionPlaybackStarted()
+            val wavFile = if (isVoiceCloneEnabled && !voiceId.isNullOrBlank()) {
+                VoiceCloneTtsApi.synthesizeVoiceClone(
+                    callId = "call_typing_${System.currentTimeMillis()}",
+                    text = text,
+                    voiceId = voiceId,
+                    sourceType = "crisis_intervention",
+                    context = context.applicationContext
+                )
+            } else {
+                null
+            }
+            // 음성을 만드는 사이에 보낸 글이 있으면 그 글을 끊지 않는다.
+            if (isSendingMessage) {
+                wavFile?.delete()
+                return@LaunchedEffect
+            }
+            viewModel.sendMessage(text, origin = MessageOrigin.SILENCE_INTERVENTION)
+            val onDone = { webRtcManager.markInterventionPlaybackFinished() }
+            if (wavFile != null && wavFile.exists()) {
+                withContext(Dispatchers.IO) {
+                    org.duckdns.dorandoran.callaiassistant.tts.SherpaOnnxTtsManager.playWavFile(
+                        wavFile = wavFile,
+                        audioManager = audioManager,
+                        onDone = onDone
+                    )
+                }
+            } else {
+                TtsManager.speak(tts = messageTts, text = text, audioManager = audioManager, onDone = onDone)
+            }
+            delay(8000)
+        } finally {
+            webRtcManager.markInterventionPlaybackFinished()
+            viewModel.dismissSilenceIntervention()
         }
     }
 
@@ -339,7 +405,23 @@ fun CallTypingScreen(
         )
 
         // 입력줄 높이를 먼저 정하고 남은 자리를 안내, 대화, 추천 답변이 나눠 쓴다.
-        Column(modifier = Modifier.weight(1f)) {
+        TypingPanes(
+            sideBySide = isSideBySide,
+            modifier = Modifier
+                .weight(1f)
+                .then(
+                    if (isSideBySide) {
+                        Modifier
+                            .drawBehind {
+                                val left = size.width * (1f - SIDE_PANEL_FRACTION)
+                                drawRect(colors.panel, topLeft = Offset(left, 0f), size = Size(size.width - left, size.height))
+                            }
+                            .imePadding()
+                    } else {
+                        Modifier
+                    }
+                ),
+            notice = {
             aiNotice?.let {
                 AiNoticeBanner(
                     notice = it,
@@ -351,11 +433,12 @@ fun CallTypingScreen(
                 )
             }
 
+            },
+            messages = {
             // 메시지 영역 (스크롤 가능)
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                    .fillMaxSize()
                     .background(typingBodyBackground)
             ) {
                 LazyColumn(
@@ -391,15 +474,19 @@ fun CallTypingScreen(
                 }
             }
 
+            },
+            suggestions = {
             // 입력 블럭 바로 위 고정 AI 추천 답변
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(typingBodyBackground)
+                    .background(if (isSideBySide) colors.panel else typingBodyBackground)
                     // 추천 답변이 길어도 대화가 보일 자리를 남긴다.
-                    .atMostRemaining { height -> height - with(density) { 40.dp.roundToPx() } }
+                    .atMostRemaining { height -> if (isSideBySide) height else height - with(density) { 40.dp.roundToPx() } }
                     .verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+                    // 가로에서는 숫자 키패드가 추천 답변 자리까지 올라오므로 그동안 가린다.
+                    .alpha(if (isSideBySide && isInlineKeypadVisible) 0f else 1f)
+                    .padding(start = 16.dp, end = 16.dp, top = if (isSideBySide) 4.dp else 0.dp, bottom = 4.dp),
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -453,7 +540,11 @@ fun CallTypingScreen(
                         isLoading = isRefreshingAiSuggestions,
                         controlsEnabled = !isInlineKeypadVisible,
                         useGradientBorder = true,
-                        modifier = Modifier.fillMaxWidth(0.62f),
+                        modifier = when (tablet) {
+                            TabletLayout.NONE -> Modifier.fillMaxWidth(0.62f)
+                            TabletLayout.STACKED -> Modifier.width(400.dp)
+                            TabletLayout.SIDE_BY_SIDE -> Modifier.fillMaxWidth()
+                        },
                         onClick = {
                             if (isRefreshingAiSuggestions || suggestion.isBlank()) return@SuggestionButton
                             sendMessageNow(suggestion)
@@ -461,9 +552,8 @@ fun CallTypingScreen(
                     )
                 }
             }
-
-        }
-
+            },
+            input = {
         // BottomBar (고정)
         Surface(
             modifier = Modifier
@@ -599,13 +689,15 @@ fun CallTypingScreen(
                 }
             }
         }
+            }
+        )
         }
 
         AnimatedVisibility(
             visible = isInlineKeypadVisible,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
+                .align(if (isSideBySide) Alignment.BottomEnd else Alignment.BottomCenter)
+                .fillMaxWidth(if (isSideBySide) SIDE_PANEL_FRACTION else 1f)
                 .padding(start = 0.dp, end = 0.dp, bottom = if (bottomBarHeight > 77.dp) bottomBarHeight else 76.dp)
                 .zIndex(3f),
             enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
@@ -645,11 +737,13 @@ fun CallTypingScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .verticalScroll(rememberScrollState())
+                            .readableWidth(480.dp)
                             .padding(start = 10.dp, end = 10.dp, top = 40.dp, bottom = 14.dp),
                         // 위아래 여백 54dp와 간격 30dp를 뺀 높이를 네 줄이 나눠 쓴다.
                         keySize = ((maxHeight - 84.dp) / 4).coerceIn(48.dp, 72.dp),
                         onKeyPress = { key ->
                             playTypingModeDtmfTone(toneGenerator, key)
+                            webRtcManager.sendDtmf(key)
                         }
                     )
                 }
@@ -658,11 +752,6 @@ fun CallTypingScreen(
     }
 }
 
-
-private fun Modifier.atMostRemaining(limit: (Int) -> Int): Modifier = layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints.copy(maxHeight = limit(constraints.maxHeight).coerceAtLeast(0)))
-    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-}
 
 @Composable
 private fun SuggestionButton(
@@ -777,9 +866,13 @@ private fun TypingModeDialPadButton(
     size: Dp,
     onClick: () -> Unit
 ) {
-    // 숫자와 두 줄 글자의 줄 높이를 합하면 60sp다. 키보다 커지면 같은 비율로 줄인다.
-    val textRatio = with(LocalDensity.current) { (size / 60.sp.toDp()).coerceAtMost(1f) }
-    fun TextStyle.fit() = if (textRatio == 1f) this else copy(fontSize = fontSize * textRatio, lineHeight = lineHeight * textRatio)
+    // 숫자(28sp)와 두 줄 글자(16sp씩)의 줄 높이를 합한 것이 키보다 커지면 키에 맞는 크기로 줄인다.
+    val density = LocalDensity.current
+    val isTooTall = with(density) { 28.sp.toDp() + 16.sp.toDp() * 2 > size }
+    fun TextStyle.fit() = if (!isTooTall) this else with(density) {
+        val ratio = size / 62.dp
+        copy(fontSize = (fontSize.value * ratio).dp.toSp(), lineHeight = (lineHeight.value / fontSize.value).em)
+    }
     Box(
         modifier = Modifier
             .size(size)
