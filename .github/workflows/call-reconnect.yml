@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: call-reconnect-${{ github.ref }}
+  group: call-reconnect-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
