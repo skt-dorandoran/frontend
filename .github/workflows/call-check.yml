@@ -83,6 +83,34 @@ jobs:
           name: call-check-apk
           path: apk
 
+      - name: API 37 에뮬레이터 그래픽 설정 비교
+        if: matrix.api == '37.2'
+        env:
+          ANDROID_AVD_HOME: ${{ runner.temp }}/avd-try
+        run: |
+          sudo chmod 666 /dev/kvm
+          mkdir -p "$ANDROID_AVD_HOME"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin"
+          adb="$ANDROID_HOME/platform-tools/adb"
+          try() {
+            image="system-images;android-$1;x86_64"; shift
+            (yes || true) | "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null 2>&1 || true
+            echo no | "$tools/avdmanager" create avd -f -n try -k "$image" -d pixel_6 > /dev/null 2>&1 || true
+            "$ANDROID_HOME/emulator/emulator" -avd try -no-window -no-audio -no-boot-anim -no-snapshot -memory 4096 -cores 4 "$@" > try.log 2>&1 &
+            pid=$!
+            timeout 150 "$adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || true
+            sleep 25
+            "$adb" exec-out screencap -p > try.png || true
+            echo "RESULT $image $* | $(file -b try.png | cut -c1-40) | crashes $("$adb" logcat -d -b crash 2>/dev/null | grep -c 'Fatal signal' || true)"
+            "$adb" emu kill > /dev/null 2>&1 || true
+            sleep 5; kill -9 $pid 2> /dev/null || true
+          }
+          try "37.2;google_apis" -gpu swangle_indirect
+          try "37.2;google_apis" -gpu lavapipe
+          try "37.2;google_apis" -gpu swiftshader_indirect -feature -GLDMA2,-GLDMA
+          try "37.2;google_apis_ps16k" -gpu swiftshader_indirect
+          try "37.0;google_apis" -gpu swiftshader_indirect
+
       - name: 에뮬레이터 시작
         env:
           IMAGE: system-images;android-${{ matrix.api }};google_apis;x86_64
@@ -102,9 +130,8 @@ jobs:
           echo no | "$tools/avdmanager" create avd -n call -k "$IMAGE" -d pixel_6
           echo "disk.dataPartition.size=8G" >> "$ANDROID_AVD_HOME/call.avd/config.ini"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          # GLDirectMem을 켜 두면 API 37 이미지의 surfaceflinger가 화면을 읽을 때 종료된다.
           nohup "$ANDROID_HOME/emulator/emulator" -avd call -no-window -no-audio -no-boot-anim -no-snapshot \
-            -gpu swiftshader_indirect -feature -GLDirectMem -memory 4096 -cores 4 > emulator.log 2>&1 &
+            -gpu swiftshader_indirect -memory 4096 -cores 4 > emulator.log 2>&1 &
           timeout 600 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
             'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
 
