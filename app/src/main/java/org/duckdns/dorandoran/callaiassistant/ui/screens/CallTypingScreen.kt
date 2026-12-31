@@ -482,7 +482,7 @@ fun CallTypingScreen(
                     .fillMaxWidth()
                     .background(if (isSideBySide) colors.panel else typingBodyBackground)
                     // 추천 답변이 길어도 대화가 보일 자리를 남긴다.
-                    .atMostRemaining { height -> height - with(density) { 40.dp.roundToPx() } }
+                    .atMostRemaining { height -> if (isSideBySide) height else height - with(density) { 40.dp.roundToPx() } }
                     .verticalScroll(rememberScrollState())
                     // 가로에서는 숫자 키패드가 추천 답변 자리까지 올라오므로 그동안 가린다.
                     .alpha(if (isSideBySide && isInlineKeypadVisible) 0f else 1f)

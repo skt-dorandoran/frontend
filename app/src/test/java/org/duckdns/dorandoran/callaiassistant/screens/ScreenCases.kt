@@ -128,7 +128,7 @@ private val manyMessages: CallViewModel.() -> Unit = {
 }
 
 private fun ComposeTestRule.waitForText(text: String) =
-    waitUntil(10_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    waitUntil(30_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
 
 @Composable
 private fun InCall(

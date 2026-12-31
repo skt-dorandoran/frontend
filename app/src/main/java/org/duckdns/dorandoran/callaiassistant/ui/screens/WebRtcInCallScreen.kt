@@ -845,7 +845,7 @@ fun WebRtcInCallScreen(
             val controlsHeight = with(density) { maxOf(60.dp, 41.dp + 16.sp.toDp()) }
             val panelInset = 44.dp + with(density) { WindowInsets.navigationBars.getBottom(density).toDp() }
             // 세로가 긴 태블릿에서는 판을 필요한 높이만 쓰고 나머지를 자막에 준다.
-            val tabletPanelHeight = 540.dp * density.fontScale.coerceIn(1f, 1.3f)
+            val tabletPanelHeight = 540.dp * density.fontScale.coerceIn(1f, 1.2f)
             val panelShape = if (isSideBySide) {
                 RoundedCornerShape(topStart = 43.dp, bottomStart = 43.dp)
             } else {
