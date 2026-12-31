@@ -398,6 +398,8 @@ async def main():
     await peer.app()
     await run(set_up)
     try:
+        # 켠 직후에는 시스템이 셀룰러를 끊으면서 통화 길이 바뀔 수 있는데, aiortc는 새 길로 옮기지 못한다. 길이 바뀌는 경우는 reconnect.py가 본다.
+        await run(sh, "svc data disable")
         await unlock()
         await register()
         await capture_screens()

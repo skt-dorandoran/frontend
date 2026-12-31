@@ -285,6 +285,11 @@ class AuthTest {
         val opened = CountDownLatch(1)
         backend.enqueue(MockResponse().withWebSocketUpgrade(object : okhttp3.WebSocketListener() {
             override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) = opened.countDown()
+
+            // 서버도 닫아야 tearDown이 연결이 끝나기를 기다리다 실패하지 않는다.
+            override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
+                webSocket.close(code, reason)
+            }
         }))
         val auth = registered()
         val ws = RealtimeTranscribeWsClient(
@@ -307,6 +312,11 @@ class AuthTest {
         backend.enqueue(MockResponse().setResponseCode(503))
         backend.enqueue(MockResponse().withWebSocketUpgrade(object : okhttp3.WebSocketListener() {
             override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) = opened.countDown()
+
+            // 서버도 닫아야 tearDown이 연결이 끝나기를 기다리다 실패하지 않는다.
+            override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
+                webSocket.close(code, reason)
+            }
         }))
         val auth = registered()
         val failed = CountDownLatch(1)
