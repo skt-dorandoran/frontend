@@ -232,6 +232,7 @@ fun WebRtcInCallScreen(
     val textModeLastMyBubble by viewModel.textModeLastMyBubble.collectAsState()
     val textModeLastRemoteBubble by viewModel.textModeLastRemoteBubble.collectAsState()
     val remoteAudioLevel by webRtcManager.remoteAudioLevel.collectAsState()
+    val isReconnecting by webRtcManager.isReconnecting.collectAsState()
     val aiCorrectionDraftText by viewModel.aiCorrectionDraftText.collectAsState()
     val isAiCorrectionProcessing by viewModel.isAiCorrectionProcessing.collectAsState()
     val aiSuggestionTop1 by viewModel.aiSuggestionTop1.collectAsState()
@@ -678,7 +679,7 @@ fun WebRtcInCallScreen(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 Text(
-                    text = when (connectionState) {
+                    text = if (isReconnecting) "T.mate 연결 중" else when (connectionState) {
                         WebRtcConnectionState.DISCONNECTED -> "통화 종료"
                         WebRtcConnectionState.CONNECTED -> "T.mate 연결 중"
                         WebRtcConnectionState.IN_CALL -> "통화 시간 ${formatDuration(callDurationSeconds)}"

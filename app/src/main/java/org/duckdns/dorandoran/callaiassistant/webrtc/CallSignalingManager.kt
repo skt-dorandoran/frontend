@@ -26,6 +26,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
+ * 서버가 연결을 닫을 때 답할 종료 코드. 받은 코드를 그대로 돌려준다.
+ * 1000은 앱이 통화를 끝낸다는 뜻이라, 답할 수 없는 코드를 받으면 1001을 쓴다.
+ */
+internal fun closeReply(code: Int): Int = if (code in 1000..1003 || code in 1007..1014) code else 1001
+
+/**
  * 통화 시그널링 전용 매니저 (수신 대기, incoming/accept/reject)
  * WebRTC PeerConnection은 WebRtcManager가 담당
  */
@@ -75,6 +81,9 @@ class CallSignalingManager(private val context: Context) {
     /** WebRTC 시그널링 메시지 콜백 (offer/answer/ice) - WebRtcManager로 전달 */
     var onSignalingMessage: ((String) -> Unit)? = null
 
+    /** 수신 대기 연결이 맺어질 때마다 호출. 통화 중이면 [WebRtcManager]가 통화에 다시 참여한다. */
+    var onListeningConnected: (() -> Unit)? = null
+
     /**
      * 앱 시작 시 호출 - room 구독하여 수신 대기
      */
@@ -118,6 +127,7 @@ class CallSignalingManager(private val context: Context) {
                 }.toString()
                 Log.d(TAG, "WS -> subscribe: $subscribeMsg")
                 webSocket.send(subscribeMsg)
+                scope.launch(Dispatchers.Main.immediate) { onListeningConnected?.invoke() }
                 refreshIceServers()
             }
 
@@ -129,6 +139,7 @@ class CallSignalingManager(private val context: Context) {
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 Log.e(TAG, "WS error: ${t.message}")
+                if (webSocketRef.get().let { it != null && it !== webSocket }) return
                 _isListening.value = false
                 tracker.onConnectionLost()
                 webSocketRef.set(null)
@@ -137,10 +148,12 @@ class CallSignalingManager(private val context: Context) {
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                Log.d(TAG, "WS closing")
+                Log.d(TAG, "WS closing: $code")
+                webSocket.close(closeReply(code), null)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (webSocketRef.get().let { it != null && it !== webSocket }) return
                 _isListening.value = false
                 tracker.onConnectionLost()
                 webSocketRef.set(null)
@@ -149,6 +162,16 @@ class CallSignalingManager(private val context: Context) {
             }
         })
         webSocketRef.set(ws)
+    }
+
+    /** 응답이 없는 연결을 버리고 바로 다시 연결한다. */
+    fun reconnectNow() {
+        if (!keepListening.get()) return
+        val old = webSocketRef.getAndSet(null)
+        _isListening.value = false
+        isStarting.set(false)
+        startListening()
+        old?.cancel()
     }
 
     private fun scheduleReconnect(reason: String) {
@@ -295,15 +318,14 @@ class CallSignalingManager(private val context: Context) {
         return true
     }
 
-    /** WebRtcManager에서 시그널링 메시지 전송 (listening 소켓 사용) */
-    fun sendSignalingMessage(message: String) {
-        val ws = webSocketRef.get()
-        if (ws != null) {
-            ws.send(message)
-            Log.d(TAG, "Signaling message sent via listening socket")
-        } else {
-            Log.w(TAG, "Cannot send signaling: no websocket")
-        }
+    /**
+     * WebRtcManager에서 시그널링 메시지 전송 (listening 소켓 사용)
+     * @return 연결이 끊겨 보내지 못했으면 false
+     */
+    fun sendSignalingMessage(message: String): Boolean {
+        val sent = _isListening.value && webSocketRef.get()?.send(message) == true
+        if (!sent) Log.w(TAG, "Cannot send signaling: no websocket")
+        return sent
     }
 
     /**
