@@ -9,7 +9,9 @@ import androidx.compose.runtime.Composer
 import androidx.compose.runtime.currentComposer
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.or
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.navigation.compose.rememberNavController
@@ -150,7 +152,7 @@ val screenCases = listOf(
     ),
     ScreenCase(
         "call-ai-correction", hidesNavigationBar = true, content = { InCall(WebRtcConnectionState.IN_CALL) },
-        act = { onNodeWithText("AI 보정").performClick() }
+        act = { onNode(hasText("AI 보정") or hasText("AI\n보정")).performClick() }
     ),
     ScreenCase("typing", hidesNavigationBar = true, prepare = saveReplies, content = { Typing() }),
     ScreenCase("telecom-ringing", hidesNavigationBar = true, content = {

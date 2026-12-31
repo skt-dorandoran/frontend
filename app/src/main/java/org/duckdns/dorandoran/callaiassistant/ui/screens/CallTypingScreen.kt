@@ -281,7 +281,7 @@ fun CallTypingScreen(
                         text = typingHeaderDisplayInfo.primary,
                         modifier = Modifier.weight(1f, fill = false),
                         maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 7.sp, maxFontSize = 16.sp),
+                        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 16.sp),
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold

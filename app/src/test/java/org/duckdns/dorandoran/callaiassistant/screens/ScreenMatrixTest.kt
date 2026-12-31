@@ -14,6 +14,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,6 +70,10 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
         val problems = findProblems()
         File("build/outputs/screens/$name.txt").writeText(problems.joinToString("\n"))
         controller.pause().stop().destroy()
+
+        // 높이 400dp는 분할 화면을 살펴보려는 크기라 기록만 한다. 텍스트 통화의 종료 버튼은 3px 이하의 반올림 차이다.
+        val broken = problems.filterNot { it.startsWith("overlap") || it == "outside,통화 종료" }
+        if (size != "412x400") assertTrue("$name: $broken", broken.isEmpty())
     }
 
     private fun dispatchInsets(activity: Activity, case: ScreenCase) {
