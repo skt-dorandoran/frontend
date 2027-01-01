@@ -1,0 +1,90 @@
+T.mate 음성 클론에 쓰는 모델과 자료
+===================================
+
+목소리 등록과 합성은 모두 휴대폰 안에서 합니다.
+
+MeloTTS 한국어 모델과 추론 코드
+- https://github.com/myshell-ai/MeloTTS
+- https://huggingface.co/myshell-ai/MeloTTS-Korean
+- Copyright (c) 2024 MyShell.ai, MIT License
+- ONNX로 변환하면서 한국어 BERT 입력을 빼고, 글을 처리하는 front.onnx와 소리를 만드는 decoder.onnx로 나눴습니다. 가중치는 16비트로 저장했습니다.
+- 원본 개정 0207e5adfc90129a51b6b03d89be6d84360ed323. symbols.txt는 모델의 기호 목록입니다.
+
+OpenVoice V2 음색 변환 모델과 추론 코드
+- https://github.com/myshell-ai/OpenVoice
+- https://huggingface.co/myshell-ai/OpenVoiceV2
+- Copyright 2024 MyShell.ai, MIT License
+- 음색 값을 뽑는 tone.onnx와 음색을 바꾸는 convert.onnx로 나눠 ONNX로 변환했습니다. 가중치는 16비트로 저장했습니다.
+- 원본 개정 f36e7edfe1684461a8343844af60babc2efbb727. base_tone.bin은 원본이 배포한 한국어 기본 화자의 음색 값입니다.
+
+두 모델의 배포자는 학습에 쓴 음성의 출처를 밝히지 않았습니다.
+
+ONNX Runtime 1.17.1
+- https://github.com/microsoft/onnxruntime
+- Copyright (c) Microsoft Corporation, MIT License
+
+한국어 발음 규칙 (ko_rules.txt)
+- g2pK, https://github.com/Kyubyong/g2pK
+- g2pkk, https://github.com/harmlessman/g2pkk
+- Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+- 규칙을 파일 하나로 모으고, 형태소 분석이 필요한 부분을 어간과 어미 목록으로 바꿨습니다.
+
+영어 단어의 한글 표기 (english_ko.tsv)
+- The CMU Pronouncing Dictionary, https://github.com/cmusphinx/cmudict
+- 발음 기호를 한글로 바꿨습니다.
+
+MIT License
+-----------
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+CMUdict License
+---------------
+Copyright (C) 1993-2015 Carnegie Mellon University. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+   The contents of this file are deemed to be source code.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in
+   the documentation and/or other materials provided with the
+   distribution.
+
+This work was supported in part by funding from the Defense Advanced
+Research Projects Agency, the Office of Naval Research and the National
+Science Foundation of the United States of America, and by member
+companies of the Carnegie Mellon Sphinx Speech Consortium. We acknowledge
+the contributions of many volunteers to the expansion and improvement of
+this dictionary.
+
+THIS SOFTWARE IS PROVIDED BY CARNEGIE MELLON UNIVERSITY ``AS IS'' AND
+ANY EXPRESSED OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL CARNEGIE MELLON UNIVERSITY
+NOR ITS EMPLOYEES BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.

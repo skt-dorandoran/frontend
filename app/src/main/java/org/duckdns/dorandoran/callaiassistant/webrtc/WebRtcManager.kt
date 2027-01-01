@@ -1465,6 +1465,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         stopLocalStt()
         speechCapture.cancel()
         org.duckdns.dorandoran.callaiassistant.stt.OnDeviceWhisper.release()
+        org.duckdns.dorandoran.callaiassistant.voiceclone.OnDeviceVoice.release()
         detachRemoteAudioSink()
         CustomAudioDeviceModule.clearTtsQueue()
         localAudioTrack?.dispose()

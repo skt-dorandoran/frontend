@@ -98,17 +98,14 @@ import org.duckdns.dorandoran.callaiassistant.ui.components.RemoteVoiceWaveMini
 import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel
 import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.MessageOrigin
 import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.ChatMessage
-import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore
-import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTtsApi
+import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTts
 import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcConnectionState
 import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcManager
 import org.duckdns.dorandoran.callaiassistant.util.ContactLookupUtil
 import org.duckdns.dorandoran.callaiassistant.util.rememberContactsVersion
 import android.util.Log
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private val NOISE_ONLY_REGEX = Regex("^[\\p{Punct}\\s·…]+$")
 
@@ -155,8 +152,7 @@ fun CallTypingScreen(
     var isBackNavigationInProgress by remember { mutableStateOf(false) }
     val authNotice by ApiClient.auth.notice.collectAsState()
     val aiNotice = if (isReconnecting) AiNotice.RECONNECTING else authNotice
-    val voiceId = remember { VoiceCloneStore.getVoiceId(context) }
-    val isVoiceCloneEnabled = remember { SettingsStore.isVoiceCloneEnabled(context) }
+    val useVoiceClone = remember { VoiceCloneTts.isReady(context) }
     val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_DTMF, 80) }
     val coroutineScope = rememberCoroutineScope()
     val oneClickReplies = remember { SettingsStore.getOneClickReplies(context) }
@@ -231,32 +227,16 @@ fun CallTypingScreen(
             isSendingAiSuggestion = false
         }
         if (isTtsReady) {
-            if (isVoiceCloneEnabled && !voiceId.isNullOrBlank()) {
-                val callIdStr = "call_typing_${System.currentTimeMillis()}"
-                val contextSafe = context.applicationContext
+            if (useVoiceClone) {
                 coroutineScope.launch {
-                    val wavFile = VoiceCloneTtsApi.synthesizeVoiceClone(
-                        callId = callIdStr,
-                        text = textToSend,
-                        voiceId = voiceId,
-                        sourceType = "ai_response",
-                        context = contextSafe
-                    )
-                    if (wavFile != null && wavFile.exists()) {
-                        withContext(Dispatchers.IO) {
-                            org.duckdns.dorandoran.callaiassistant.tts.SherpaOnnxTtsManager.playWavFile(
-                                wavFile = wavFile,
-                                audioManager = audioManager,
-                                onDone = {
-                                    Log.d("CallTypingScreen", "VoiceClone TTS playback completed")
-                                    markSendDone()
-                                }
-                            )
-                        }
+                    val rest = VoiceCloneTts.speak(context.applicationContext, textToSend, audioManager)
+                    if (rest == null) {
+                        Log.d("CallTypingScreen", "VoiceClone TTS playback completed")
+                        markSendDone()
                     } else {
                         TtsManager.speak(
                             tts = messageTts,
-                            text = textToSend,
+                            text = rest,
                             audioManager = audioManager,
                             onDone = {
                                 Log.d("CallTypingScreen", "Fallback TTS playback completed")
@@ -294,34 +274,30 @@ fun CallTypingScreen(
         val text = silenceIntervention.interventionText.ifBlank { "잠시만요" }
         try {
             webRtcManager.markInterventionPlaybackStarted()
-            val wavFile = if (isVoiceCloneEnabled && !voiceId.isNullOrBlank()) {
-                VoiceCloneTtsApi.synthesizeVoiceClone(
-                    callId = "call_typing_${System.currentTimeMillis()}",
-                    text = text,
-                    voiceId = voiceId,
-                    sourceType = "crisis_intervention",
-                    context = context.applicationContext
-                )
-            } else {
-                null
-            }
-            // 음성을 만드는 사이에 보낸 글이 있으면 그 글을 끊지 않는다.
-            if (isSendingMessage) {
-                wavFile?.delete()
-                return@LaunchedEffect
-            }
-            viewModel.sendMessage(text, origin = MessageOrigin.SILENCE_INTERVENTION)
-            val onDone = { webRtcManager.markInterventionPlaybackFinished() }
-            if (wavFile != null && wavFile.exists()) {
-                withContext(Dispatchers.IO) {
-                    org.duckdns.dorandoran.callaiassistant.tts.SherpaOnnxTtsManager.playWavFile(
-                        wavFile = wavFile,
-                        audioManager = audioManager,
-                        onDone = onDone
-                    )
+            var announced = false
+            val announce = {
+                // 음성을 만드는 사이에 보낸 글이 있으면 그 글을 끊지 않는다.
+                if (!announced && !isSendingMessage) {
+                    viewModel.sendMessage(text, origin = MessageOrigin.SILENCE_INTERVENTION)
+                    announced = true
                 }
+                announced
+            }
+            val rest = if (useVoiceClone) {
+                VoiceCloneTts.speak(context.applicationContext, text, audioManager, onStart = announce)
             } else {
-                TtsManager.speak(tts = messageTts, text = text, audioManager = audioManager, onDone = onDone)
+                text
+            }
+            if (rest == null) {
+                webRtcManager.markInterventionPlaybackFinished()
+            } else {
+                if (!announce() || isSendingMessage) return@LaunchedEffect
+                TtsManager.speak(
+                    tts = messageTts,
+                    text = rest,
+                    audioManager = audioManager,
+                    onDone = { webRtcManager.markInterventionPlaybackFinished() }
+                )
             }
             delay(8000)
         } finally {

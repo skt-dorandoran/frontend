@@ -28,3 +28,7 @@ set_target_properties(tinyasr PROPERTIES
     IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/tinyasr/lib/${ANDROID_ABI}/libtinyasr.so)
 add_library(tinyasr_jni SHARED tinyasr/tinyasr_jni.cpp)
 target_link_libraries(tinyasr_jni tinyasr ${android-lib})
+
+# 음성 클론 모델 실행. libonnxruntime.so는 실행할 때 연다.
+add_library(onnx_model SHARED onnx_model_jni.cpp)
+target_link_libraries(onnx_model dl)

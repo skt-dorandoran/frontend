@@ -348,7 +348,7 @@ private fun SettingsContent(
                 SettingsMenuRow(
                     title = "접속 코드",
                     description = when (authState) {
-                        AuthState.REGISTERED -> "등록됨. 다시 등록하면 음성 클론을 새로 학습해야 해요"
+                        AuthState.REGISTERED -> "등록됨"
                         AuthState.UNREGISTERED -> "등록하면 자막과 AI 기능을 쓸 수 있어요"
                         AuthState.REJECTED -> "다시 입력해야 자막과 AI 기능을 쓸 수 있어요"
                     },

@@ -35,7 +35,7 @@ enum class AiNotice(val message: String, val blocksCaptions: Boolean) {
     AI_QUOTA_EXCEEDED("AI 사용량을 다 써서 보정과 새 추천 답변을 쓸 수 없어요. 통화와 자막은 계속됩니다.", false),
     AI_UNAVAILABLE("지금은 AI 보정과 새 추천 답변을 쓸 수 없어요. 통화와 자막은 계속됩니다.", false),
     VOICE_RETRAIN_REQUIRED(
-        "이 기기에서 만든 음성 모델이 아니어서 기본 목소리로 전달했어요. 설정 > 음성 클론에서 다시 학습해 주세요.",
+        "기본 목소리로 전달하고 있어요. 내 목소리를 쓰려면 설정 > 음성 클론에서 목소리를 다시 녹음해 주세요.",
         false
     )
 }

@@ -7,7 +7,7 @@
 | 저장소 | 역할 |
 | --- | --- |
 | frontend (현재 저장소) | Android 앱 |
-| [backend](https://github.com/skt-dorandoran/backend) | 추천 답변, 말 보정, 음성 클론 API |
+| [backend](https://github.com/skt-dorandoran/backend) | 추천 답변, 말 보정 API |
 | [ai](https://github.com/skt-dorandoran/ai) | 청각장애로 불분명해진 발음을 알아듣기 위한 음성 인식 모델의 학습 코드와 결과 (AI 보정에 사용) |
 
 ## 주요 기능
@@ -18,7 +18,7 @@
 - **AI 보정**: AI가 다듬은 문장을 확인 후 음성으로 전달. 상대방이 알아듣지 못하면 자동 전환 가능
 - **텍스트 통화**: 입력한 글이나 저장해 둔 원클릭 답변을 음성으로 전달
 - **침묵 안내**: 대화가 끊기면 "잠시만요"를 음성으로 전달
-- **음성 클론**: 문장 3개 녹음으로 내 목소리 등록
+- **음성 클론**: 문장 3개를 녹음하면 휴대폰 안에서 목소리를 등록하고, 입력한 글을 그 목소리로 전달
 - **전화 앱 기능**: 다이얼, 연락처 검색, 최근 기록, 기본 전화 앱 설정
 
 ## 시연 영상
@@ -62,7 +62,7 @@ flowchart LR
     A[T.mate 앱] <-->|통화 연결 정보| S[시그널링 서버]
     A <-->|음성| P[상대방 앱]
     A -.->|"직접 연결이<br/>안 될 때"| T["STUN/TURN<br/>서버"]
-    A <-->|"추천 답변, 문장 보정,<br/>음성 클론"| B[backend]
+    A <-->|"추천 답변, 문장 보정"| B[backend]
     A <-->|"양쪽 음성, 자막"| C["기기 안 자막<br/>(TinyASR)"]
     A <-->|"AI 보정용<br/>음성, 글"| W["기기 안 Whisper<br/>(sherpa-onnx)"]
 ```
@@ -77,10 +77,11 @@ AI 보정에서 말한 음성은 앱에 든 [받아쓰기 모델](#기기-안-�
 | --- | --- |
 | `app/src/main/java/.../webrtc` | 통화 연결, 시그널링, 오디오 경로, TTS 주입 |
 | `app/src/main/java/.../stt`, `tts` | 음성 인식과 음성 합성 |
-| `app/src/main/java/.../ai`, `voiceclone` | 추천 답변, 말 보정, 음성 클론 API |
+| `app/src/main/java/.../ai` | 추천 답변, 말 보정 API |
+| `app/src/main/java/.../voiceclone` | 목소리 녹음과 등록, 한국어 발음 변환, 등록한 목소리로 합성 |
 | `app/src/main/java/.../ui` | Compose 화면과 ViewModel |
 | `app/src/main/cpp` | 자막 모델을 부르는 JNI와 라이브러리(`tinyasr`), 네이티브 오디오 믹서(지금은 `webrtc/TtsMicMixer.kt`가 믹싱하므로 앱에서 불러오지 않음) |
-| `app/src/main/assets` | 자막, 음성 합성 모델 (AI 보정용 Whisper 모델은 빌드할 때 받음) |
+| `app/src/main/assets` | 자막, 음성 합성 모델 (AI 보정용 Whisper와 음성 클론 모델은 빌드할 때 받음) |
 | `app/libs` | sherpa-onnx AAR, 이전에 쓰던 커스텀 WebRTC AAR |
 | `webrtc-build` | 커스텀 WebRTC 빌드에 쓴 도구와 결과물 |
 
@@ -199,6 +200,38 @@ AI 보정에서 쓰는 모델로, 청각장애로 발음이 불분명해진 말�
 
 **한계**: 시험에는 조음장애가 있는 사람도 들어 있어 청각장애인만의 결과는 아니며, 난청이 각 화자의 발음에 준 영향은 따로 확인하지 않았습니다. 하지 않은 말을 만들어 내거나 잘못 받아쓸 수 있습니다. 전화 음질과 소음, 뇌신경장애와 후두장애 음성에서는 확인하지 않았습니다. 의료용이 아니므로 진단이나 치료 판단에 쓰지 마세요.
 
+### 음성 클론 모델
+
+녹음한 문장 3개에서 음색 값을 뽑아 저장하고, 통화 중에는 기본 음성으로 글을 읽으면서 음색만 바꿉니다. 모두 휴대폰 안에서 하며 녹음과 음색 값을 서버로 보내지 않습니다. 녹음은 등록 화면을 닫을 때 지우고, 음색 값은 백업하지 않는 앱 전용 폴더에 둡니다. 설정에서 삭제하면 음색 값도 지웁니다.
+
+| 단계 | 모델 | 파일 |
+| --- | --- | --- |
+| 글 읽기 | [MeloTTS 한국어](https://huggingface.co/myshell-ai/MeloTTS-Korean) (BERT 입력 제외) | `front.onnx` 57MB, `decoder.onnx` 29MB |
+| 음색 값 뽑기 | [OpenVoice V2](https://huggingface.co/myshell-ai/OpenVoiceV2) | `tone.onnx` 4MB |
+| 음색 바꾸기 | OpenVoice V2 | `convert.onnx` 66MB |
+
+모델은 [model-voice-clone-ko-v1](https://github.com/skt-dorandoran/frontend/releases/tag/model-voice-clone-ko-v1) 릴리스에 있으며, 빌드할 때 Gradle이 받아 SHA-256을 확인하고 앱에 넣습니다. 한 번 받은 파일은 Gradle 사용자 폴더에 두고 다시 씁니다. 모델 없이 빌드하려면 아래처럼 합니다. 그러면 기본 목소리로만 읽습니다.
+
+```sh
+./gradlew assembleDebug -PonDeviceVoice=false
+```
+
+- 소리를 만드는 대로 이어서 들려줌. 전화를 거는 동안 휴대폰의 속도를 재고, 문장이 끊기지 않을 만큼 모은 뒤 시작
+- 첫 소리까지 10초를 넘길 것 같거나 메모리가 모자라면 기본 목소리로 읽음. 한 문장을 읽는 도중에는 목소리를 바꾸지 않음
+- 두 번 이어서 느리면 1분 동안 기본 목소리로 읽은 뒤 다시 시도
+- 64비트 기기에서만 동작
+
+걸린 시간은 `adb logcat -s OnDeviceVoice`로 봅니다. 음성, 음색 값, 입력한 글은 로그에 남기지 않습니다.
+
+| 항목 | 뜻 |
+| --- | --- |
+| `firstMs`, `totalMs`, `audioMs` | 첫 소리까지, 다 만들 때까지 걸린 시간과 만든 소리의 길이 |
+| `waitMs`, `frontMs`, `decodeMs`, `convertMs` | 모델 준비를 기다린 시간과 단계별 시간 |
+| `gaps`, `gapMs` | 문장 중간에 소리가 끊긴 횟수와 시간 |
+| `peakMb`, `fallbacks` | 앱이 가장 많이 쓴 메모리와 기본 목소리로 넘어간 횟수 |
+
+**한계**: 음색만 바꾸므로 말투와 억양은 본인과 다르고, 듣기에 본인 목소리와 차이가 있습니다. 실제 휴대폰에서 걸리는 시간은 아직 재지 않았습니다.
+
 ### Docker로 빌드
 
 JDK와 Android SDK를 설치하지 않아도 됩니다.
@@ -271,7 +304,7 @@ RELEASE_KEY_ALIAS=tmate
 
 - 접속 코드를 건너뛰면 전화, 자막, AI 기능 모두 사용 불가. 나중에 **설정 > 접속 코드**에서 등록 가능
 - 통화 화면에 접속 코드를 다시 입력하라는 안내가 나오면 등록이 만료됐거나 취소된 상태. 통화를 끝내고 **설정 > 접속 코드**에서 재입력
-- 코드를 다시 등록하거나 앱을 재설치하면 다른 기기로 처리되어 음성 클론 재학습 필요
+- 앱을 재설치하면 음성 클론에 쓸 목소리를 다시 녹음해야 함
 
 글자 크기, 통화 시작 안내 멘트, 원클릭 답변, 음성 클론은 설정에서 변경할 수 있습니다.
 
@@ -288,6 +321,7 @@ RELEASE_KEY_ALIAS=tmate
 | [WebRTC](https://github.com/webrtc-sdk/android) | 144.7559.15 | 통화, TTS 주입 |
 | [TinyASR](https://github.com/dkaraush/tinyasr) | `82df8aa` | 기기 내 통화 자막 |
 | sherpa-onnx | 1.12.24 | 기기 내 음성 합성, AI 보정 받아쓰기 |
+| ONNX Runtime | 1.17.1 | 음성 클론. sherpa-onnx에 든 라이브러리를 함께 씀. sherpa-onnx를 올리면 `app/src/main/cpp/onnxruntime`의 헤더도 맞춰야 함 |
 
 TTS는 `AudioBufferCallback`으로 녹음 버퍼에 섞습니다. 이 기능이 있는 버전만 쓸 수 있습니다. 커스텀 빌드(`webrtc-custom.aar`, `webrtc-patch`)는 되돌릴 때를 위해 남겨 두었고 앱에는 들어가지 않습니다.
 
@@ -323,3 +357,5 @@ TTS는 `AudioBufferCallback`으로 녹음 버퍼에 섞습니다. 이 기능이 
 - 바탕 모델: [openai/whisper-small](https://huggingface.co/openai/whisper-small) (Hugging Face 배포본 Apache-2.0, [원본](https://github.com/openai/whisper) MIT, Copyright (c) 2022 OpenAI)
 - AI 허브 음성: 이 연구는 과학기술정보통신부의 재원으로 한국지능정보사회진흥원의 지원을 받아 구축된 "구음장애 음성인식 데이터"를 활용하여 수행된 연구입니다. 본 연구에 활용된 데이터는 [AI 허브(aihub.or.kr)](https://aihub.or.kr/aihubdata/data/view.do?currMenu=115&topMenu=100&dataSetSn=608)에서 다운로드할 수 있습니다. 이 데이터는 한국지능정보사회진흥원의 사업결과입니다.
 - 일반 한국어 음성: [Zeroth-Korean](https://www.openslr.org/40/), [FLEURS](https://huggingface.co/datasets/google/fleurs), [Simple Voice Questions](https://huggingface.co/datasets/google/mseb_svq) (모두 CC BY 4.0)
+
+음성 클론 모델은 [MeloTTS](https://github.com/myshell-ai/MeloTTS), [OpenVoice V2](https://github.com/myshell-ai/OpenVoice)이며 모두 MIT입니다(Copyright (c) 2024 MyShell.ai). 배포자가 학습 음성의 출처를 밝히지 않았습니다. 발음 규칙과 사전까지 포함한 고지는 [on-device-voice.txt](app/src/main/assets/licenses/on-device-voice.txt)에 있습니다.

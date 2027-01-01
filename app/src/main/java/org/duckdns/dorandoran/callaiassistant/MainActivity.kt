@@ -107,15 +107,14 @@ import org.duckdns.dorandoran.callaiassistant.webrtc.RingbackToneHelper
 import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcManager
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
 import org.duckdns.dorandoran.callaiassistant.tts.TtsManager
-import org.duckdns.dorandoran.callaiassistant.tts.SherpaOnnxTtsManager
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import org.duckdns.dorandoran.callaiassistant.ui.screens.OnboardingPermissionsScreen
 import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel
 import androidx.compose.ui.text.font.Font
-import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore
-import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTtsApi
+import org.duckdns.dorandoran.callaiassistant.voiceclone.OnDeviceVoice
+import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTts
 import org.duckdns.dorandoran.callaiassistant.util.ContactLookupUtil
 import org.duckdns.dorandoran.callaiassistant.util.rememberContactsVersion
 import java.io.File
@@ -1096,6 +1095,7 @@ private fun WebRtcCallContent(
     fun stopIntroTts() {
         TtsManager.shutdown(introTts)
         introTts = null
+        OnDeviceVoice.release()
     }
 
     LaunchedEffect(Unit) {
@@ -1137,6 +1137,10 @@ private fun WebRtcCallContent(
         if (!inCall) {
             introPromptPlayed = false
             stopIntroTts()
+            // 상대방이 받기 전에 준비해 두면 첫 문장이 빨리 나온다.
+            if (connectionState == org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcConnectionState.CONNECTED) {
+                VoiceCloneTts.prepare(context)
+            }
             return@LaunchedEffect
         }
         if (introPromptPlayed) {
@@ -1151,28 +1155,16 @@ private fun WebRtcCallContent(
         if (message.isBlank()) {
             return@LaunchedEffect
         }
-        val useVoiceClone = SettingsStore.isVoiceCloneEnabled(context)
-        val voiceId = VoiceCloneStore.getVoiceId(context)
-        if (useVoiceClone && !voiceId.isNullOrBlank()) {
-            val callIdStr = "call_${System.currentTimeMillis()}"
-            val contextSafe = context.applicationContext
-            val wavFile = VoiceCloneTtsApi.synthesizeVoiceClone(
-                callId = callIdStr,
-                text = message,
-                voiceId = voiceId,
-                sourceType = "ai_response",
-                context = contextSafe
-            )
-            if (wavFile != null && wavFile.exists()) {
-                SherpaOnnxTtsManager.playWavFile(wavFile, audioManager)
-            } else {
+        if (VoiceCloneTts.isReady(context)) {
+            val rest = VoiceCloneTts.speak(context.applicationContext, message, audioManager)
+            if (rest != null) {
                 introTts = TtsManager.initializeForCall(
                     context = context,
                     onReady = { tts ->
                         introTts = tts
                         TtsManager.speak(
                             tts = tts,
-                            text = message,
+                            text = rest,
                             audioManager = audioManager,
                             onDone = {
                                 TtsManager.shutdown(introTts)
