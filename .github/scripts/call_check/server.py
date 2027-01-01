@@ -1,4 +1,5 @@
 """통화 시험용 가짜 백엔드, 시그널링 서버, 상대방. 실제 서버와 계정은 쓰지 않는다."""
+import array
 import asyncio
 import json
 import os
@@ -120,8 +121,10 @@ class Peer:
     async def listen(self, track):
         try:
             while True:
-                samples = (await track.recv()).to_ndarray()
-                self.loudest = max(self.loudest, float(abs(samples.astype(int)).max()) / 32768)
+                frame = await track.recv()
+                size = frame.samples * len(frame.layout.channels) * 2
+                samples = array.array("h", bytes(frame.planes[0])[:size])
+                self.loudest = max(self.loudest, max(samples) / 32768, -min(samples) / 32768)
         except MediaStreamError:
             pass
 

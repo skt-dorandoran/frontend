@@ -41,6 +41,11 @@ def pcm(name):
     return (np.tanh(loud) * 32767).astype(np.int16).tobytes()
 
 
+def quiet_start(name):
+    """녹음 앞의 조용한 시간(초)."""
+    return int(np.argmax(np.abs(np.frombuffer(pcm(name), np.int16)) > 1600)) / RATE
+
+
 class Speaker:
     async def chat(self, names):
         for name in names:
@@ -153,13 +158,15 @@ async def until(test, timeout=20):
 
 
 async def talk(voice, label, name):
-    """말하는 동안 침묵이 잡히지 않는지, 말이 끝나고 몇 초 뒤에 문장이 확정되는지."""
+    """말하는 동안 침묵이 잡히지 않는지, 말이 끝나고 몇 초 뒤에 문장이 확정되는지.
+
+    녹음 앞의 조용한 시간과 첫 글이 나올 때까지의 1초는 말하는 동안으로 치지 않는다."""
     began = await run(clock)
     await voice.say(name)
     ended = await run(clock)
     await asyncio.sleep(2.5)
     final = await until(lambda: run(lambda: [t for t in log("sentence", label, began)]), 20)
-    silences = [t for t in await run(log, "silence", label, began + 0.5) if t < ended]
+    silences = [t for t in await run(log, "silence", label, began + quiet_start(name) + 1) if t < ended]
     return {"확정까지": round(final[-1] - ended, 2) if final else None, "말하는 중 침묵": len(silences)}
 
 
@@ -245,7 +252,8 @@ async def main():
         await asyncio.gather(*(speak(names[at:] + names[:at]) for speak, at in ((theirs.chat, 0), (mine.chat, 1))))
         await asyncio.sleep(5)
         record("쉬지 않고 겹쳐 말할 때 늦은 정도(초)", await run(delays, since))
-        expect("겹쳐 말해도 빠진 말이 없음", not await run(log, "skipped", "remote", since), None)
+        record("겹쳐 말할 때 내 말을 건너뜀", len(await run(log, "skipped", "local", since)))
+        expect("겹쳐 말해도 상대방 말은 빠지지 않음", not await run(log, "skipped", "remote", since), None)
 
         since = await run(clock)
         await long_call(peer, theirs, mine, names, mic_works)
