@@ -1205,7 +1205,9 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
             log("WS <- $type$callIdInfo")
             signalingHeard = true
             connector.onSignal(isOffer = type == "offer")
-            if (type == "callee_joined" || type == "answer") onAnswered()
+            // 발신 소켓이 참여하기 전에 상대가 받았으면 callee_joined 대신 joined의 peers로 안다.
+            val answeredBeforeJoin = type == "joined" && msg.optInt("peers", 0) > 0
+            if (type == "callee_joined" || type == "answer" || answeredBeforeJoin) onAnswered()
 
             when (type) {
                 "rejoined" -> {
