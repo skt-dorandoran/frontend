@@ -8,7 +8,7 @@
 | --- | --- |
 | frontend (현재 저장소) | Android 앱 |
 | [backend](https://github.com/skt-dorandoran/backend) | 실시간 STT, 추천 답변, 말 보정, 음성 클론 API |
-| [ai](https://github.com/skt-dorandoran/ai) | AI 보정에 쓰는 구음장애 한국어 음성 인식 모델의 학습 코드와 결과 |
+| [ai](https://github.com/skt-dorandoran/ai) | 청각장애로 불분명해진 발음을 알아듣기 위한 음성 인식 모델의 학습 코드와 결과 (AI 보정에 사용) |
 
 ## 주요 기능
 
@@ -142,7 +142,7 @@ Android Studio로 열거나 명령줄에서 빌드합니다. 명령줄은 `ANDRO
 
 ### 기기 안 받아쓰기 모델
 
-AI 보정에서 쓰는 모델로, 구음장애가 있는 사람의 한국어 말을 더 잘 받아쓰도록 [openai/whisper-small](https://huggingface.co/openai/whisper-small)을 다시 학습했습니다. 학습 과정과 결과는 [ai](https://github.com/skt-dorandoran/ai) 저장소에 있습니다.
+AI 보정에서 쓰는 모델로, 청각장애로 발음이 불분명해진 말도 알아듣도록 [openai/whisper-small](https://huggingface.co/openai/whisper-small)을 다시 학습했습니다. 학습에는 AI 허브 "구음장애 음성인식 데이터"를 썼고, 쓸 수 있는 녹음 1,226개의 약 93%가 난청이 있는 사람의 음성입니다. 학습 과정과 결과는 [ai](https://github.com/skt-dorandoran/ai) 저장소에 있습니다.
 
 파일이 커서(약 297MB) 저장소에 커밋하지 않고 [모델 릴리스](https://github.com/skt-dorandoran/frontend/releases/tag/model-dysarthria-whisper-small-v1)에 두었습니다. 처음 빌드할 때 Gradle이 받아 SHA-256을 확인하고 앱에 넣으므로 따로 할 일은 없습니다.
 
@@ -175,7 +175,7 @@ AI 보정에서 쓰는 모델로, 구음장애가 있는 사람의 한국어 말
 - 앱의 sherpa-onnx 1.12.24는 빔 서치를 지원하지 않아 빔 없이 씁니다.
 - 이 455조각은 앞선 모델을 비교할 때도 쓴 적이 있습니다. 사실상 대본 하나이고 정답과 잘 맞는 조각만 골라, 실제 통화보다 쉽습니다.
 
-**한계**: 하지 않은 말을 만들어 내거나 잘못 받아쓸 수 있습니다. 전화 음질과 소음, 뇌신경장애와 후두장애 음성에서는 확인하지 않았습니다. 의료용이 아니므로 진단이나 치료 판단에 쓰지 마세요.
+**한계**: 시험에는 조음장애가 있는 사람도 들어 있어 청각장애인만의 결과는 아니며, 난청이 각 화자의 발음에 준 영향은 따로 확인하지 않았습니다. 하지 않은 말을 만들어 내거나 잘못 받아쓸 수 있습니다. 전화 음질과 소음, 뇌신경장애와 후두장애 음성에서는 확인하지 않았습니다. 의료용이 아니므로 진단이나 치료 판단에 쓰지 마세요.
 
 ### Docker로 빌드
 
@@ -297,5 +297,5 @@ TTS는 `AudioBufferCallback`으로 녹음 버퍼에 섞습니다. 이 기능이 
 기기 안 받아쓰기 모델의 가중치는 바탕 모델과 같은 Apache License 2.0입니다. 전체 고지는 [on-device-stt.txt](app/src/main/assets/licenses/on-device-stt.txt)에 있고 앱에도 들어갑니다.
 
 - 바탕 모델: [openai/whisper-small](https://huggingface.co/openai/whisper-small) (Hugging Face 배포본 Apache-2.0, [원본](https://github.com/openai/whisper) MIT, Copyright (c) 2022 OpenAI)
-- 구음장애 음성: 이 연구는 과학기술정보통신부의 재원으로 한국지능정보사회진흥원의 지원을 받아 구축된 "구음장애 음성인식 데이터"를 활용하여 수행된 연구입니다. 본 연구에 활용된 데이터는 [AI 허브(aihub.or.kr)](https://aihub.or.kr/aihubdata/data/view.do?currMenu=115&topMenu=100&dataSetSn=608)에서 다운로드할 수 있습니다. 이 데이터는 한국지능정보사회진흥원의 사업결과입니다.
+- AI 허브 음성: 이 연구는 과학기술정보통신부의 재원으로 한국지능정보사회진흥원의 지원을 받아 구축된 "구음장애 음성인식 데이터"를 활용하여 수행된 연구입니다. 본 연구에 활용된 데이터는 [AI 허브(aihub.or.kr)](https://aihub.or.kr/aihubdata/data/view.do?currMenu=115&topMenu=100&dataSetSn=608)에서 다운로드할 수 있습니다. 이 데이터는 한국지능정보사회진흥원의 사업결과입니다.
 - 일반 한국어 음성: [Zeroth-Korean](https://www.openslr.org/40/), [FLEURS](https://huggingface.co/datasets/google/fleurs), [Simple Voice Questions](https://huggingface.co/datasets/google/mseb_svq) (모두 CC BY 4.0)
