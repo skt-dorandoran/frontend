@@ -211,6 +211,34 @@ async def lost_accept(peer, relay):
     await finish(peer)
 
 
+async def callee_offline(peer, relay):
+    """받은 뒤 앱이 계속 연결되지 않으면 스스로 끝내고, 다시 연결됐을 때 건 쪽의 벨도 멈추는지 본다."""
+    title = "받은 통화, 받은 뒤 계속 끊김"
+    start = time.time()
+    peer.accept_calls = False
+    await run(sh, f"am start -W -n {PKG}/.MainActivity")
+    await asyncio.sleep(4)
+    await peer.ring()
+    await asyncio.sleep(3)
+    relay.freeze()
+    relay.mode = "refuse"
+    ended = []
+    if await tap("응답"):
+        answered = time.time()
+        while time.time() - answered < 45 and not ended:
+            await asyncio.sleep(0.5)
+            ended = await run(ended_log, start)
+    still_ringing = not peer.ended.is_set()
+    relay.mode = "pass"
+    try:
+        await asyncio.wait_for(peer.ended.wait(), 40)
+    except asyncio.TimeoutError:
+        pass
+    expect(title, ended and "connect_timeout" in ended[0] and still_ringing and peer.ended.is_set(),
+           {"ended": ended, "events": peer.events})
+    await finish(peer)
+
+
 async def long_ring(peer):
     """받지 않는 전화를 앱이 먼저 끊지 않고, 늦게 받아도 연결되는지 본다."""
     title = "건 통화, 75초 동안 울린 뒤 받음"
@@ -296,6 +324,7 @@ async def main():
             await check.unlock()
             await check.register()
             await lost_accept(peer, relay)
+            await callee_offline(peer, relay)
             await long_ring(peer)
             for role in ("callee", "caller"):
                 await never_connects(peer, role)
