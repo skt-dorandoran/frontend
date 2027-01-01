@@ -322,7 +322,6 @@ async def main():
 
         try:
             await check.unlock()
-            await check.register()
             await lost_accept(peer, relay)
             await callee_offline(peer, relay)
             await long_ring(peer)

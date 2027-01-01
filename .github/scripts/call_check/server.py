@@ -26,11 +26,12 @@ class Peer:
         self.make_track = AudioStreamTrack
         self.loudest = 0  # 앱이 보낸 소리 가운데 가장 큰 값(0~1). 쓰는 쪽에서 0으로 되돌린다.
         self.listening = None
+        self.registrations = []  # 앱이 기기를 등록하며 보낸 내용
         self.requests = []  # AI 기능이 보낸 (경로, 내용)
 
     async def app(self):
         app = web.Application()
-        app.router.add_post("/api/v1/auth/register", self.token)
+        app.router.add_post("/api/v1/auth/register", self.register)
         app.router.add_post("/api/v1/auth/refresh", self.token)
         app.router.add_get("/api/v1/call/ice-servers", self.ice_servers)
         app.router.add_post("/api/v1/ai/generate-response", self.suggest)
@@ -39,6 +40,10 @@ class Peer:
         runner = web.AppRunner(app)
         await runner.setup()
         await web.TCPSite(runner, "0.0.0.0", PORT).start()
+
+    async def register(self, request):
+        self.registrations.append(await request.text())
+        return await self.token(request)
 
     async def token(self, _):
         return web.json_response({"accessToken": "test-token", "expiresIn": 86400})
