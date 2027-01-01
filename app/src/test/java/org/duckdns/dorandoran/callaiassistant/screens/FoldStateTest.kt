@@ -14,9 +14,11 @@ import androidx.activity.compose.setContent
 import android.content.pm.ActivityInfo
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performTextInput
 import org.duckdns.dorandoran.callaiassistant.MyPhoneNumberActivity
+import org.duckdns.dorandoran.callaiassistant.OneClickReplyActivity
 import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
@@ -95,16 +97,17 @@ class FoldStateTest {
 
     @Test
     fun inputSurvivesFolding() {
-        val controller = Robolectric.buildActivity(MyPhoneNumberActivity::class.java).setup()
+        val controller = Robolectric.buildActivity(OneClickReplyActivity::class.java).setup()
         val activity = controller.get()
         rule.waitForIdle()
-        rule.onNode(hasSetTextAction()).performTextInput("0000")
+        val field = hasSetTextAction() and hasText("1번 멘트")
+        rule.onNode(field).performTextInput("0000")
         listOf("w673dp-h841dp-port-420dpi", "w841dp-h673dp-land-420dpi", "w412dp-h915dp-port-420dpi", "w320dp-h711dp-port-xxhdpi").forEach { size ->
             RuntimeEnvironment.setQualifiers(size)
             controller.configurationChange()
             rule.waitForIdle()
             assertSame(activity, controller.get())
-            rule.onNode(hasSetTextAction()).assertTextContains("0000")
+            rule.onNode(field).assertTextContains("0000", substring = true)
         }
         controller.pause().stop().destroy()
     }
