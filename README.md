@@ -66,7 +66,7 @@ flowchart LR
     A -->|WAV| W["WhisperX 서버<br/>(선택)"]
 ```
 
-AI 보정에서 말한 음성은 앱에 받아쓰기 모델을 넣은 경우 기기 안에서 글로 바꾸고, 글만 backend로 보내 문장을 다듬습니다. 모델이 없거나 실행하지 못하면 WhisperX 서버, 그것도 없으면 실시간 자막의 글을 씁니다. 이때 말한 음성은 메모리에서만 다루고 파일로 저장하지 않습니다.
+AI 보정에서 말한 음성은 앱에 든 [받아쓰기 모델](#기기-안-받아쓰기-모델)이 기기 안에서 글로 바꾸고, 글만 backend로 보내 문장을 다듬습니다. 모델을 실행하지 못하면 WhisperX 서버, 그것도 없으면 실시간 자막의 글을 씁니다. 이때 말한 음성은 메모리에서만 다루고 파일로 저장하지 않습니다.
 
 내장 TTS는 sherpa-onnx로 기기 안에서 동작하고, 만든 음성은 앱이 WebRTC의 녹음 버퍼에서 마이크 소리와 섞어 상대방에게 보냅니다.
 
@@ -77,7 +77,7 @@ AI 보정에서 말한 음성은 앱에 받아쓰기 모델을 넣은 경우 기
 | `app/src/main/java/.../ai`, `voiceclone` | 추천 답변, 말 보정, 음성 클론 API |
 | `app/src/main/java/.../ui` | Compose 화면과 ViewModel |
 | `app/src/main/cpp` | 네이티브 오디오 믹서 (JNI). 지금은 `webrtc/TtsMicMixer.kt`가 믹싱하므로 앱에서 불러오지 않음 |
-| `app/src/main/assets` | 음성 인식, 음성 합성 모델 (AI 보정용 Whisper 모델은 없음) |
+| `app/src/main/assets` | 음성 인식, 음성 합성 모델 (AI 보정용 Whisper 모델은 빌드할 때 받음) |
 | `app/libs` | sherpa-onnx AAR, 이전에 쓰던 커스텀 WebRTC AAR |
 | `webrtc-build` | 커스텀 WebRTC 빌드에 쓴 도구와 결과물 |
 
@@ -140,11 +140,18 @@ Android Studio로 열거나 명령줄에서 빌드합니다. 명령줄은 `ANDRO
 ./gradlew lintDebug            # 정적 분석
 ```
 
-### 기기 안 받아쓰기 모델 넣기 (선택)
+### 기기 안 받아쓰기 모델
 
-구음장애 음성으로 학습한 Whisper 모델은 학습 데이터의 이용 조건을 확인하기 전이라 공개하지 않습니다. 모델 없이도 빌드와 통화가 되고, AI 보정은 실시간 자막의 글로 동작합니다.
+AI 보정에서 쓰는 모델로, 구음장애가 있는 사람의 한국어 말을 더 잘 받아쓰도록 [openai/whisper-small](https://huggingface.co/openai/whisper-small)을 다시 학습했습니다. 학습 과정과 결과는 [ai](https://github.com/skt-dorandoran/ai) 저장소에 있습니다.
 
-모델 파일이 있으면 저장소 밖에 아래처럼 두고 빌드할 때 경로를 지정합니다.
+파일이 커서(약 297MB) 저장소에 커밋하지 않고 [모델 릴리스](https://github.com/skt-dorandoran/frontend/releases/tag/model-dysarthria-whisper-small-v1)에 두었습니다. 처음 빌드할 때 Gradle이 받아 SHA-256을 확인하고 앱에 넣으므로 따로 할 일은 없습니다.
+
+- 받은 파일은 Gradle 사용자 폴더(`~/.gradle/tmate-models`)에 두고 다시 쓰기 때문에, 한 번 받으면 오프라인에서도 빌드 가능
+- 모델 없이 빌드하려면 `-PonDeviceStt=false`. AI 보정은 실시간 자막의 글로 동작
+- 기기 하나에 설치할 APK는 `-Pabi=arm64-v8a`로 크기를 줄일 수 있음
+- 받아쓰는 데 걸린 시간은 `adb logcat -s OnDeviceWhisper`로 확인. 음성과 받아쓴 글은 로그에 남기지 않음
+
+다른 모델을 시험할 때는 저장소 밖에 아래처럼 두고 경로를 지정합니다. GitHub Actions에서는 쓸 수 없습니다.
 
 ```
 모델폴더/on-device-stt/encoder.onnx
@@ -156,8 +163,19 @@ Android Studio로 열거나 명령줄에서 빌드합니다. 명령줄은 `ANDRO
 ./gradlew assembleDebug -PonDeviceSttDir=/절대/경로/모델폴더 -Pabi=arm64-v8a
 ```
 
-- **모델을 넣은 APK는 공개된 곳에 올리지 마세요.** GitHub Actions에서는 이 옵션을 쓰면 빌드가 실패합니다.
-- 받아쓰는 데 걸린 시간은 `adb logcat -s OnDeviceWhisper`로 확인. 음성과 받아쓴 글은 로그에 남기지 않음
+학습에 없는 화자 16명이 학습에 없는 문장을 읽은 455조각의 글자 오류율(CER)입니다. 낮을수록 좋습니다.
+
+| 모델 | 빔 5 | 빔 없음 |
+| --- | --- | --- |
+| 원래 whisper-small | 12.49% | 14.05% |
+| 다시 학습한 모델 | 10.30% | 11.05% |
+| 앱에 넣은 형식(int8) | - | 11.90% |
+
+- 줄어든 폭의 화자 단위 95% 구간은 빔 5에서 1.05~3.60%p, 빔 없음에서 1.71~4.73%p입니다.
+- 앱의 sherpa-onnx 1.12.24는 빔 서치를 지원하지 않아 빔 없이 씁니다.
+- 이 455조각은 앞선 모델을 비교할 때도 쓴 적이 있습니다. 사실상 대본 하나이고 정답과 잘 맞는 조각만 골라, 실제 통화보다 쉽습니다.
+
+**한계**: 하지 않은 말을 만들어 내거나 잘못 받아쓸 수 있습니다. 전화 음질과 소음, 뇌신경장애와 후두장애 음성에서는 확인하지 않았습니다. 의료용이 아니므로 진단이나 치료 판단에 쓰지 마세요.
 
 ### Docker로 빌드
 
@@ -247,7 +265,7 @@ RELEASE_KEY_ALIAS=tmate
 | OkHttp | 4.12.1 | HTTP, WebSocket |
 | Kotlin Coroutines | 1.11.0 | 비동기 처리 |
 | [WebRTC](https://github.com/webrtc-sdk/android) | 144.7559.15 | 통화, TTS 주입 |
-| sherpa-onnx | 1.12.24 | 기기 내 음성 합성 |
+| sherpa-onnx | 1.12.24 | 기기 내 음성 합성, AI 보정 받아쓰기 |
 
 TTS는 `AudioBufferCallback`으로 녹음 버퍼에 섞습니다. 이 기능이 있는 버전만 쓸 수 있습니다. 커스텀 빌드(`webrtc-custom.aar`, `webrtc-patch`)는 되돌릴 때를 위해 남겨 두었고 앱에는 들어가지 않습니다.
 
@@ -272,4 +290,10 @@ TTS는 `AudioBufferCallback`으로 녹음 버퍼에 섞습니다. 이 기능이 
 
 ## 라이선스
 
-[MIT](LICENSE)
+코드는 [MIT](LICENSE)입니다.
+
+기기 안 받아쓰기 모델의 가중치는 바탕 모델과 같은 Apache License 2.0입니다. 전체 고지는 [on-device-stt.txt](app/src/main/assets/licenses/on-device-stt.txt)에 있고 앱에도 들어갑니다.
+
+- 바탕 모델: [openai/whisper-small](https://huggingface.co/openai/whisper-small) (Hugging Face 배포본 Apache-2.0, [원본](https://github.com/openai/whisper) MIT, Copyright (c) 2022 OpenAI)
+- 구음장애 음성: 이 연구는 과학기술정보통신부의 재원으로 한국지능정보사회진흥원의 지원을 받아 구축된 "구음장애 음성인식 데이터"를 활용하여 수행된 연구입니다. 본 연구에 활용된 데이터는 [AI 허브(aihub.or.kr)](https://aihub.or.kr/aihubdata/data/view.do?currMenu=115&topMenu=100&dataSetSn=608)에서 다운로드할 수 있습니다. 이 데이터는 한국지능정보사회진흥원의 사업결과입니다.
+- 일반 한국어 음성: [Zeroth-Korean](https://www.openslr.org/40/), [FLEURS](https://huggingface.co/datasets/google/fleurs), [Simple Voice Questions](https://huggingface.co/datasets/google/mseb_svq) (모두 CC BY 4.0)
