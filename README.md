@@ -8,7 +8,7 @@
 | --- | --- |
 | frontend (현재 저장소) | Android 앱 |
 | [backend](https://github.com/skt-dorandoran/backend) | 실시간 STT, 추천 답변, 말 보정, 음성 클론 API |
-| [ai](https://github.com/skt-dorandoran/ai) | WhisperX 기반 STT 서버 |
+| [ai](https://github.com/skt-dorandoran/ai) | AI 보정에 쓰는 구음장애 한국어 음성 인식 모델의 학습 코드와 결과 |
 
 ## 주요 기능
 
@@ -62,11 +62,11 @@ flowchart LR
     A[T.mate 앱] <-->|통화 연결 정보| S[시그널링 서버]
     A <-->|음성| P[상대방 앱]
     A -.->|"직접 연결이<br/>안 될 때"| T["STUN/TURN<br/>서버"]
-    A <-->|음성, 자막| B[backend]
-    A -->|WAV| W["WhisperX 서버<br/>(선택)"]
+    A <-->|"음성, 자막<br/>추천 답변, 문장 보정"| B[backend]
+    A <-->|"AI 보정용<br/>음성, 글"| W["기기 안 Whisper<br/>(sherpa-onnx)"]
 ```
 
-AI 보정에서 말한 음성은 앱에 든 [받아쓰기 모델](#기기-안-받아쓰기-모델)이 기기 안에서 글로 바꾸고, 글만 backend로 보내 문장을 다듬습니다. 모델을 실행하지 못하면 WhisperX 서버, 그것도 없으면 실시간 자막의 글을 씁니다. 이때 말한 음성은 메모리에서만 다루고 파일로 저장하지 않습니다.
+AI 보정에서 말한 음성은 앱에 든 [받아쓰기 모델](#기기-안-받아쓰기-모델)이 기기 안에서 글로 바꾸고, 글만 backend로 보내 문장을 다듬습니다. 모델을 실행하지 못하면 실시간 자막의 글을 쓰고, 별도 음성 인식 서버를 설정한 빌드는 그 서버를 먼저 씁니다. 이때 말한 음성은 메모리에서만 다루고 파일로 저장하지 않습니다.
 
 내장 TTS는 sherpa-onnx로 기기 안에서 동작하고, 만든 음성은 앱이 WebRTC의 녹음 버퍼에서 마이크 소리와 섞어 상대방에게 보냅니다.
 
@@ -118,7 +118,7 @@ cp .env.example .env
 | `API_BASE_URL` | O | backend HTTP 주소. `https://`로 시작 | backend를 배포한 주소 |
 | `WS_BASE_URL` | O | 실시간 STT WebSocket 주소. `wss://`로 시작 | backend와 같은 도메인 |
 | `SIGNALING_URL` | O | 통화 시그널링 WebSocket 주소. `wss://`로 시작 | backend의 `signaling` 서버를 배포한 주소. 접속 코드로 받은 토큰으로 연결 |
-| `WHISPER_X_BASE_URL` | | WhisperX 서버 주소. 비우면 사용 안 함. 넣으면 기기 안에서 받아쓰지 못할 때 AI 보정 음성을 이 서버로 보냄. `http://`는 debug 빌드에서만 가능 | ai 저장소의 서버를 실행한 주소. HTTP만 제공하므로 release에는 HTTPS 프록시(nginx, Caddy 등)를 거친 주소 사용 |
+| `WHISPER_X_BASE_URL` | | 별도 음성 인식 서버 주소(선택). 비우면 사용 안 함. 넣으면 기기 안에서 받아쓰지 못할 때 AI 보정 음성을 이 서버로 보냄. `http://`는 debug 빌드에서만 가능 | 비워 두면 됨. 직접 운영하는 서버가 있을 때만 입력. `POST /transcribe`로 WAV(`file`)를 받아 `{"text": "..."}`로 답해야 함 |
 | `STUN_URL` | | 예비 STUN 서버. 예) `stun:호스트:3478` | 비워 두면 됨. 앱이 통화할 때 backend에서 받음 |
 | `TURN_URLS` | | 예비 TURN 서버. 여러 개면 쉼표로 구분 | 비워 두면 됨. 앱이 통화할 때 backend에서 받음 |
 | `TURN_USERNAME`, `TURN_PASSWORD` | | 예비 TURN 계정 | 비워 두면 됨. APK에서 추출될 수 있음 |
@@ -279,6 +279,8 @@ TTS는 `AudioBufferCallback`으로 녹음 버퍼에 섞습니다. 이 기능이 
 | [윤수용](https://github.com/Richardyun01) | 텍스트 통화 키패드와 말풍선, AI 보정 모드 화면 |
 
 ## 문서
+
+커스텀 WebRTC와 네이티브 믹싱 문서는 공개본 WebRTC로 바꾸기 전의 기록입니다.
 
 - [커스텀 WebRTC 사용 가이드](WEBRTC_CUSTOM_BUILD_GUIDE.md)
 - [커스텀 WebRTC 패치와 빌드 방법](webrtc-patch/README.md)
