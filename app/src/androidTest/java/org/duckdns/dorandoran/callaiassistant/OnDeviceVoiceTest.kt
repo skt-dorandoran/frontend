@@ -69,6 +69,13 @@ class OnDeviceVoiceTest {
             assertTrue(text, audio.all { it.isFinite() } && audio.maxOf { abs(it) } in 0.05f..1.5f)
         }
 
+        // 뒤 문장까지 생각해 늦게 시작해도 앞 문장이 빠지지 않는다.
+        val short = ArrayList<FloatArray>()
+        val both = ArrayList<FloatArray>()
+        assertNull(OnDeviceVoice.speak(context, "잠시만 기다려 주세요.", tone, startLimitMs = 120_000) { short.add(it) })
+        assertNull(OnDeviceVoice.speak(context, "잠시만 기다려 주세요. 잠시만 기다려 주세요.", tone, startLimitMs = 120_000) { both.add(it) })
+        assertTrue(both.sumOf { it.size } > short.sumOf { it.size } * 3 / 2)
+
         // 첫 소리가 늦으면 시작하지 않고 글을 돌려준다. 한 번 느렸다고 그 통화에서 계속 쉬지는 않는다.
         val text = "잠시만 기다려 주세요."
         assertEquals(text, OnDeviceVoice.speak(context, text, tone, startLimitMs = 50) { error("played") })

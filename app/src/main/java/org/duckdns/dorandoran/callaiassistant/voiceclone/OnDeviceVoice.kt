@@ -161,10 +161,10 @@ object OnDeviceVoice {
             speech.loadedAt = SystemClock.elapsedRealtime()
             for (sentence in sentences) {
                 if (speech.stopped) break
-                if (!speak(models, sentence, tone, options, speech)) return@onWorker false
+                if (!speak(models, sentence, tone, options, speech, sentences.drop(done + 1))) return@onWorker false
                 done++
             }
-            true
+            speech.playHeld(inSentence = false)
         }
         if (finished == true) {
             slowInRow = 0
@@ -179,7 +179,7 @@ object OnDeviceVoice {
             countFallback("failed")
         }
         // 읽다가 실패한 문장은 중간에 목소리가 바뀌지 않도록 처음부터 다시 읽는다.
-        return sentences.drop(done).joinToString(" ").ifEmpty { null }
+        return sentences.drop(if (speech.started) done else 0).joinToString(" ").ifEmpty { null }
     }
 
     private fun countFallback(reason: String) {
@@ -208,13 +208,22 @@ object OnDeviceVoice {
         /** 아직 들려주지 않고 남은 시간 */
         fun leadMs() = maxOf(0L, playEnd - SystemClock.elapsedRealtime())
 
-        /** 기다리기를 그만둔 뒤면 false */
-        fun start(): Boolean = started || state.compareAndSet(WAITING, STARTED)
-
         /** 이미 들려주기 시작했으면 false */
         fun giveUp(): Boolean = state.compareAndSet(WAITING, GIVEN_UP)
 
-        fun emit(audio: FloatArray, inSentence: Boolean) {
+        /** 만들었지만 아직 넘기지 않은 소리 */
+        val held = ArrayList<FloatArray>()
+
+        /** 모아 둔 소리를 넘긴다. 기다리기를 그만둔 뒤면 false */
+        fun playHeld(inSentence: Boolean): Boolean {
+            if (held.isEmpty()) return true
+            if (!started && !state.compareAndSet(WAITING, STARTED)) return false
+            held.forEach { emit(it, inSentence) }
+            held.clear()
+            return true
+        }
+
+        private fun emit(audio: FloatArray, inSentence: Boolean) {
             val now = SystemClock.elapsedRealtime()
             if (samples == 0L) {
                 firstMs = now - requestedAt
@@ -272,7 +281,14 @@ object OnDeviceVoice {
     }
 
     /** 문장 하나를 만들어 들려준다. 너무 오래 걸려 시작하지 못하면 false. */
-    private fun speak(models: Synthesizer, text: String, tone: FloatArray, options: OrtSession.RunOptions, speech: Speech): Boolean {
+    private fun speak(
+        models: Synthesizer,
+        text: String,
+        tone: FloatArray,
+        options: OrtSession.RunOptions,
+        speech: Speech,
+        following: List<String> = emptyList()
+    ): Boolean {
         val phonemes = models.text.phonemes(text).mapNotNull { models.symbols[it] }
         if (phonemes.isEmpty()) return true
         var at = SystemClock.elapsedRealtime()
@@ -282,7 +298,6 @@ object OnDeviceVoice {
         val frames = latent.size / LATENT_SIZE
         val pieces = pacer.plan(frames)
         val base = FloatArray(frames * HOP)
-        val held = ArrayList<FloatArray>()
         var playing = false
         pieces.forEachIndexed { i, piece ->
             if (speech.stopped) return true
@@ -296,20 +311,26 @@ object OnDeviceVoice {
             pacer.record(piece.decodeFrames, decoded - at, piece.convertFrames, converted - decoded)
 
             val from = (piece.start - piece.convertFrom) * HOP
-            held += audio.copyOfRange(from, minOf(audio.size, from + (piece.end - piece.start) * HOP))
+            speech.held += audio.copyOfRange(from, minOf(audio.size, from + (piece.end - piece.start) * HOP))
             if (!playing) {
-                val heldMs = held.sumOf { it.size } * 1000L / SAMPLE_RATE
+                val heldMs = speech.held.sumOf { it.size } * 1000L / SAMPLE_RATE
                 // 모아 둔 소리와 앞 문장의 남은 소리를 들려주는 동안 나머지를 만들 수 있으면 시작한다.
-                val needMs = pacer.startDelayMs(pieces.drop(i + 1)) - heldMs - speech.leadMs()
+                val rest = pieces.drop(i + 1)
+                var delayMs = pacer.startDelayMs(rest)
+                if (!speech.started && following.isNotEmpty()) {
+                    // 문장 사이가 너무 오래 비지 않도록 뒤 문장까지 생각해서 시작한다.
+                    val later = following.flatMap { pacer.plan(it.length * FRAMES_PER_CHAR) }
+                    delayMs = maxOf(delayMs, pacer.startDelayMs(rest + later) - MAX_PAUSE_MS)
+                }
+                val needMs = delayMs - heldMs - speech.leadMs()
                 if (needMs > 0) {
                     val waited = converted - speech.requestedAt
                     if (!speech.started && waited + needMs > speech.startLimitMs) return false
                     return@forEachIndexed
                 }
-                if (!speech.start()) return false
             }
-            held.forEach { speech.emit(it, inSentence = playing).also { playing = true } }
-            held.clear()
+            if (!speech.playHeld(inSentence = playing)) return false
+            playing = true
         }
         return true
     }
@@ -482,6 +503,10 @@ object OnDeviceVoice {
 
     // 이보다 오래 조용하면 상대방이 전화가 끊긴 줄 알 수 있어 기본 음성으로 읽는다.
     private const val START_LIMIT_MS = 10_000L
+    private const val MAX_PAUSE_MS = 2_000L
+
+    // 아직 만들지 않은 문장의 길이를 어림할 때 쓴다. 한 글자에 약 0.16초다.
+    private const val FRAMES_PER_CHAR = 14
     private const val MAX_SLOW_IN_ROW = 2
     private const val REST_MS = 60_000L
     private const val ENROLL_TIMEOUT_MS = 30_000L
