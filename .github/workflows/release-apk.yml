@@ -32,7 +32,6 @@ jobs:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           API_BASE_URL: ${{ vars.API_BASE_URL }}
-          WS_BASE_URL: ${{ vars.WS_BASE_URL }}
           SIGNALING_URL: ${{ vars.SIGNALING_URL }}
           TURN_PASSWORD: ${{ secrets.TURN_PASSWORD }}
         run: |
@@ -40,7 +39,7 @@ jobs:
           for name in RELEASE_KEYSTORE_BASE64 RELEASE_KEYSTORE_PASSWORD RELEASE_KEY_ALIAS; do
             [ -n "${!name}" ] || missing+=("Secret $name")
           done
-          for name in API_BASE_URL WS_BASE_URL SIGNALING_URL; do
+          for name in API_BASE_URL SIGNALING_URL; do
             [ -n "${!name}" ] || missing+=("Variable $name")
           done
           if [ "${#missing[@]}" -gt 0 ]; then
@@ -103,7 +102,6 @@ jobs:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           API_BASE_URL: ${{ vars.API_BASE_URL }}
-          WS_BASE_URL: ${{ vars.WS_BASE_URL }}
           SIGNALING_URL: ${{ vars.SIGNALING_URL }}
           WHISPER_X_BASE_URL: ${{ vars.WHISPER_X_BASE_URL }}
           STUN_URL: ${{ vars.STUN_URL }}

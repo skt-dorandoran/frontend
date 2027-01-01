@@ -24,8 +24,9 @@ import kotlin.math.abs
 @RunWith(AndroidJUnit4::class)
 class OnDeviceVoiceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+    private val testAssets = InstrumentationRegistry.getInstrumentation().context.assets
     private val audioManager = context.getSystemService(AudioManager::class.java)
-    private val folder = "sherpa-onnx/sherpa-onnx-streaming-zipformer-korean-2024-06-16/test_wavs"
+    private val folder = "speech"
     private val work = File(context.cacheDir, "voice_training_test").apply { mkdirs() }
 
     @After
@@ -37,7 +38,7 @@ class OnDeviceVoiceTest {
     }
 
     private fun recordings() = listOf("0.wav", "1.wav", "2.wav").map { name ->
-        File(work, name).also { file -> context.assets.open("$folder/$name").use { it.copyTo(file.outputStream()) } }
+        File(work, name).also { file -> testAssets.open("$folder/$name").use { it.copyTo(file.outputStream()) } }
     }
 
     @Test
@@ -100,7 +101,7 @@ class OnDeviceVoiceTest {
     fun silentRecordingIsRejected() = runBlocking {
         assumeTrue(OnDeviceVoice.isSupported)
         val silence = File(work, "silence.wav")
-        context.assets.open("$folder/0.wav").use { input ->
+        testAssets.open("$folder/0.wav").use { input ->
             val bytes = input.readBytes()
             bytes.fill(0, 44)
             silence.writeBytes(bytes)

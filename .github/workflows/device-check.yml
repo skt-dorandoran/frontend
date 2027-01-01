@@ -10,6 +10,8 @@ on:
       - "app/src/main/java/org/duckdns/dorandoran/callaiassistant/InCallActivity.kt"
       - "app/src/main/java/org/duckdns/dorandoran/callaiassistant/CallListeningService.kt"
       - "app/src/main/java/org/duckdns/dorandoran/callaiassistant/webrtc/**"
+      - "app/src/main/java/org/duckdns/dorandoran/callaiassistant/stt/**"
+      - "app/src/main/cpp/tinyasr/**"
       - "app/src/androidTest/**"
       - ".github/workflows/device-check.yml"
   workflow_dispatch:

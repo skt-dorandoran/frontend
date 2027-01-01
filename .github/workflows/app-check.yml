@@ -23,7 +23,6 @@ jobs:
     env:
       # release 빌드 검사에만 쓰는 가짜 주소. 실제 서버 주소와 비밀 값은 쓰지 않는다.
       API_BASE_URL: https://api.example.invalid
-      WS_BASE_URL: wss://api.example.invalid
       SIGNALING_URL: wss://signaling.example.invalid
     steps:
       # webrtc-build(약 1.4GB)는 앱 빌드에 쓰지 않으므로 받지 않는다.

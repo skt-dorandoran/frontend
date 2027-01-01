@@ -20,15 +20,15 @@ enum class AiNotice(val message: String, val blocksCaptions: Boolean) {
     /** 통화 연결이 끊겨 다시 잇는 중. 다른 안내보다 먼저 보여 준다. */
     RECONNECTING("다시 연결하고 있어요. 지금은 소리가 전달되지 않아요.", true),
     CODE_REQUIRED(
-        "접속 코드를 등록하지 않아 자막과 AI 기능을 쓸 수 없어요. 통화가 끝난 뒤 설정 > 접속 코드에서 등록해 주세요.",
+        "접속 코드를 등록하지 않아 AI 기능을 쓸 수 없어요. 통화가 끝난 뒤 설정 > 접속 코드에서 등록해 주세요.",
         true
     ),
     CODE_REJECTED(
-        "접속 코드를 다시 입력해야 자막과 AI 기능을 쓸 수 있어요. 통화가 끝난 뒤 설정 > 접속 코드에서 입력해 주세요.",
+        "접속 코드를 다시 입력해야 AI 기능을 쓸 수 있어요. 통화가 끝난 뒤 설정 > 접속 코드에서 입력해 주세요.",
         true
     ),
-    CAPTION_RATE_LIMITED("자막을 너무 많이 사용해 잠시 멈췄어요. 통화는 계속됩니다.", true),
-    CAPTION_UNAVAILABLE("자막 서버에 연결하지 못해 자막이 나오지 않아요. 통화는 계속됩니다.", true),
+    CAPTION_UNAVAILABLE("지금은 이 기기에서 자막을 쓸 수 없어요. 통화는 계속됩니다.", true),
+    CAPTION_SKIPPED("자막이 밀려 일부가 빠졌어요. 통화는 계속됩니다.", true),
     RATE_LIMITED("AI 기능을 너무 많이 사용했어요. 잠시 후 다시 시도해 주세요.", false),
 
     /** 서버가 쓰는 외부 AI의 사용량이 떨어짐. 보정과 추천 답변에만 해당한다. */
@@ -85,17 +85,6 @@ class AuthRepository(
         currentToken()?.let(::refresh)
     }
 
-    /**
-     * WebSocket 핸드셰이크 거부(403)는 토큰 문제인지 알 수 없으므로 갱신 요청으로 확인한다.
-     * @return 쓸 수 있는 토큰이 있으면 true
-     */
-    fun confirmToken(used: AuthToken): Boolean = synchronized(refreshLock) {
-        val current = currentToken() ?: return@synchronized false
-        // 다른 연결이 이미 확인하고 갱신했으면 다시 요청하지 않는다.
-        if (current !== used) return@synchronized true
-        refresh(current) is AuthResult.Success
-    }
-
     private fun refresh(current: AuthToken): AuthResult {
         val result = api.refresh(current)
         when (result) {
@@ -129,9 +118,9 @@ class AuthRepository(
         setCallNotice(notice)
     }
 
-    /** 끊겼던 자막 연결이 돌아오면 안내를 지운다. */
-    fun onCaptionConnected() = synchronized(stateLock) {
-        if (callNotice == AiNotice.CAPTION_UNAVAILABLE) setCallNotice(null)
+    /** 자막을 다시 쓸 수 있으면 안내를 지운다. */
+    fun onCaptionsRecovered() = synchronized(stateLock) {
+        if (callNotice == AiNotice.CAPTION_UNAVAILABLE || callNotice == AiNotice.CAPTION_SKIPPED) setCallNotice(null)
     }
 
     fun clearRateLimit() = synchronized(stateLock) {

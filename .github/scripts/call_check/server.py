@@ -1,15 +1,16 @@
 """통화 시험용 가짜 백엔드, 시그널링 서버, 상대방. 실제 서버와 계정은 쓰지 않는다."""
+import array
 import asyncio
 import json
+import os
 import uuid
 
 from aiohttp import WSMsgType, web
 from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
-from aiortc.contrib.media import MediaBlackhole
-from aiortc.mediastreams import AudioStreamTrack
+from aiortc.mediastreams import AudioStreamTrack, MediaStreamError
 from aiortc.sdp import candidate_from_sdp
 
-PORT = 8765
+PORT = int(os.environ.get("CALL_CHECK_PORT", 8765))
 
 
 class Peer:
@@ -22,12 +23,18 @@ class Peer:
         self.call_id = None
         self.accepted = 0
         self.answered = False
+        self.make_track = AudioStreamTrack
+        self.loudest = 0  # 앱이 보낸 소리 가운데 가장 큰 값(0~1). 쓰는 쪽에서 0으로 되돌린다.
+        self.listening = None
+        self.requests = []  # AI 기능이 보낸 (경로, 내용)
 
     async def app(self):
         app = web.Application()
         app.router.add_post("/api/v1/auth/register", self.token)
         app.router.add_post("/api/v1/auth/refresh", self.token)
         app.router.add_get("/api/v1/call/ice-servers", self.ice_servers)
+        app.router.add_post("/api/v1/ai/generate-response", self.suggest)
+        app.router.add_post("/api/v1/ai/correct-speech", self.correct)
         app.router.add_get("/signaling", self.signaling)
         runner = web.AppRunner(app)
         await runner.setup()
@@ -38,6 +45,18 @@ class Peer:
 
     async def ice_servers(self, _):
         return web.json_response({"iceServers": [], "expiresIn": 3600})
+
+    async def suggest(self, request):
+        self.requests.append((request.path, await request.json()))
+        return web.json_response({"callId": "", "responses": [
+            {"id": "1", "text": "첫째 추천입니다", "tone": "", "priority": 1},
+            {"id": "2", "text": "둘째 추천입니다", "tone": "", "priority": 2}]})
+
+    async def correct(self, request):
+        data = await request.json()
+        self.requests.append((request.path, data))
+        return web.json_response({"callId": data["callId"], "rawText": data["rawText"],
+                                  "correctedText": "고친 문장입니다"})
 
     async def signaling(self, request):
         ws = web.WebSocketResponse()
@@ -84,22 +103,30 @@ class Peer:
 
     async def offer(self):
         self.pc = pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
-        sink = MediaBlackhole()
 
         @pc.on("track")
-        async def on_track(track):
-            sink.addTrack(track)
-            await sink.start()
+        def on_track(track):
+            self.listening = asyncio.create_task(self.listen(track))
 
         @pc.on("connectionstatechange")
         def on_state():
             if pc.connectionState == "connected":
                 self.connected.set()
 
-        pc.addTrack(AudioStreamTrack())
+        pc.addTrack(self.make_track())
         await asyncio.sleep(1)  # 앱이 PeerConnection을 만들 시간을 준다.
         await pc.setLocalDescription(await pc.createOffer())
         await self.send(type="offer", offer={"type": "offer", "sdp": pc.localDescription.sdp})
+
+    async def listen(self, track):
+        try:
+            while True:
+                frame = await track.recv()
+                size = frame.samples * len(frame.layout.channels) * 2
+                samples = array.array("h", bytes(frame.planes[0])[:size])
+                self.loudest = max(self.loudest, max(samples) / 32768, -min(samples) / 32768)
+        except MediaStreamError:
+            pass
 
     async def packets(self):
         if not self.pc:

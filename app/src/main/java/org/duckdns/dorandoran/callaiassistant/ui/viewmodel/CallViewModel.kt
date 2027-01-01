@@ -377,7 +377,9 @@ class CallViewModel(
         // 화자가 바뀌면 이전 화자의 현재 말풍선을 그 시점까지 확정하고,
         // 새 화자는 다음 말풍선부터 시작한다.
         if (activeTurnSpeakerIsMe != null && activeTurnSpeakerIsMe != isFromMe) {
-            finishSpeakerTurn(if (activeTurnSpeakerIsMe == true) mySttState else remoteSttState)
+            // 함께 말하는 중이면 아직 바뀔 문장은 그 말풍선에서 마저 고친다. 끊으면 같은 말이 두 번 남는다.
+            val previous = if (activeTurnSpeakerIsMe == true) mySttState else remoteSttState
+            if (previous.currentStartKey == null) finishSpeakerTurn(previous)
             activeTurnSpeakerIsMe = isFromMe
         } else if (activeTurnSpeakerIsMe == null) {
             activeTurnSpeakerIsMe = isFromMe

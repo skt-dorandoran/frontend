@@ -323,7 +323,7 @@ val screenCases = listOf(
         prepare = saveReplies, content = { Typing(longSuggestions) },
         act = {
             openFolded("빠른 문구 3개")
-            openFolded("접속 코드를 등록하지 않아 자막과 AI 기능을 쓸 수 없어요.")
+            openFolded("접속 코드를 등록하지 않아 AI 기능을 쓸 수 없어요.")
         }
     ),
     // 빠른 문구를 펼쳐 추천 답변이 가려진 동안 새 추천이 오면 글자로 알린다.
@@ -341,7 +341,7 @@ val screenCases = listOf(
     ),
     ScreenCase("call-caption-long-opened", hidesNavigationBar = true, content = {
         InCall(WebRtcConnectionState.IN_CALL, extra = caption(LONG_CAPTION))
-    }, act = { openFolded("접속 코드를 등록하지 않아 자막과 AI 기능을 쓸 수 없어요.") }),
+    }, act = { openFolded("접속 코드를 등록하지 않아 AI 기능을 쓸 수 없어요.") }),
     // 아래는 내용이 많거나 긴 상태
     ScreenCase("dialer-last", content = { MainScaffold { DialerScreen(modifier = it, lastCalledNumber = NUMBER) } }),
     ScreenCase(

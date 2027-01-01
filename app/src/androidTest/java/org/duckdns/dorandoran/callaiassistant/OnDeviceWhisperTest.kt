@@ -16,17 +16,18 @@ import org.junit.runner.RunWith
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** 앱에 이미 든 공개 예제 음성을 휴대폰 안 모델로 받아쓴다. 모델을 넣지 않은 빌드에서는 넘어가는지만 본다. */
+/** 공개 예제 음성을 휴대폰 안 모델로 받아쓴다. 모델을 넣지 않은 빌드에서는 넘어가는지만 본다. */
 @RunWith(AndroidJUnit4::class)
 class OnDeviceWhisperTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
-    private val folder = "sherpa-onnx/sherpa-onnx-streaming-zipformer-korean-2024-06-16/test_wavs"
+    private val testAssets = InstrumentationRegistry.getInstrumentation().context.assets
+    private val folder = "speech"
 
     @After
     fun tearDown() = OnDeviceWhisper.release()
 
     private fun recording(name: String): SpeechRecording {
-        val wav = context.assets.open("$folder/$name").use { it.readBytes() }
+        val wav = testAssets.open("$folder/$name").use { it.readBytes() }
         val pcm = ByteBuffer.wrap(wav, 44, wav.size - 44).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
         return SpeechRecording(ShortArray(pcm.remaining()).also { pcm.get(it) }, 16000)
     }
@@ -58,7 +59,7 @@ class OnDeviceWhisperTest {
         assumeTrue(BuildConfig.ON_DEVICE_STT)
         var errors = 0
         var total = 0
-        val expected = context.assets.open("$folder/trans.txt").bufferedReader().readLines()
+        val expected = testAssets.open("$folder/trans.txt").bufferedReader().readLines()
             .filter { it.isNotBlank() }.map { it.substringBefore(' ') to letters(it.substringAfter(' ')) }
         // 통화를 두 번 하는 것처럼 내렸다가 다시 올린다.
         repeat(2) {

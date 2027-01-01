@@ -33,7 +33,6 @@ object ApiClient {
                     auth = auth,
                     backendUrls = listOf(
                         NetworkUrlUtil.DORANDORAN_HTTPS_BASE_URL,
-                        NetworkUrlUtil.DORANDORAN_WSS_BASE_URL,
                         NetworkUrlUtil.SIGNALING_URL
                     ),
                     requestRefresh = ::refreshTokenIfNeeded

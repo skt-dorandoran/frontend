@@ -31,7 +31,7 @@ fun configValue(key: String): String =
     providers.environmentVariable(key).orNull?.takeIf { it.isNotBlank() }
         ?: localConfig[key].orEmpty()
 
-val requiredConfigKeys = listOf("API_BASE_URL", "WS_BASE_URL", "SIGNALING_URL")
+val requiredConfigKeys = listOf("API_BASE_URL", "SIGNALING_URL")
 val optionalConfigKeys = listOf(
     "WHISPER_X_BASE_URL", "STUN_URL", "TURN_URLS", "TURN_USERNAME", "TURN_PASSWORD"
 )
@@ -41,7 +41,6 @@ val missingConfigKeys = requiredConfigKeys.filter { configValue(it).isBlank() }
 val secureSchemes = mapOf(
     "API_BASE_URL" to "https://",
     "WHISPER_X_BASE_URL" to "https://",
-    "WS_BASE_URL" to "wss://",
     "SIGNALING_URL" to "wss://"
 )
 val insecureConfigKeys = secureSchemes.filter { (key, scheme) ->
@@ -272,8 +271,9 @@ android {
     if (onDeviceSttDir != null) {
         sourceSets.getByName("main").assets.directories.add(onDeviceSttDir.path)
     }
+    // 압축하면 올릴 때마다 전체를 풀어야 한다.
+    androidResources.noCompress += listOf("captions/ko.tzf", "captions/silero_vad.onnx")
     if (includeOnDeviceStt) {
-        // 압축하면 올릴 때마다 전체를 풀어야 한다.
         androidResources.noCompress += listOf("on-device-stt/encoder.onnx", "on-device-stt/decoder.onnx")
     }
 
