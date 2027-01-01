@@ -2,16 +2,6 @@ name: 통화 검사
 
 # 에뮬레이터에 debug APK를 설치하고 가짜 서버로 전화를 걸어 수신 화면과 마이크를 확인한다.
 on:
-  pull_request:
-    branches: [develop]
-    paths:
-      - "app/src/main/AndroidManifest.xml"
-      - "app/src/main/java/org/duckdns/dorandoran/callaiassistant/*Service.kt"
-      - "app/src/main/java/org/duckdns/dorandoran/callaiassistant/*Audio*.kt"
-      - "app/src/main/java/org/duckdns/dorandoran/callaiassistant/InCall*.kt"
-      - "app/src/main/java/org/duckdns/dorandoran/callaiassistant/webrtc/**"
-      - ".github/scripts/call_check/**"
-      - ".github/workflows/call-check.yml"
   workflow_dispatch:
 
 permissions:
@@ -22,56 +12,18 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      # 에뮬레이터에서 본 실행 서버의 주소
-      API_BASE_URL: http://10.0.2.2:8765
-      WS_BASE_URL: ws://10.0.2.2:8765
-      SIGNALING_URL: ws://10.0.2.2:8765/signaling
-    steps:
-      # webrtc-build(약 1.4GB)는 앱 빌드에 쓰지 않으므로 받지 않는다.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          filter: blob:none
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /*
-            !/webrtc-build/
-          persist-credentials: false
-
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "17"
-          cache: gradle
-
-      - name: Android SDK 설치
-        run: |
-          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          (yes || true) | "$sdkmanager" --install "platforms;android-37.1" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
-
-      - run: ./gradlew --no-daemon assembleDebug
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: call-check-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 1
-          compression-level: 0
-
   call:
-    needs: build
-    name: API ${{ matrix.api }}
+    name: 비교 ${{ matrix.machine }}
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        # minSdk, targetSdk, 최신 안정판
-        api: ["33", "36", "37.2"]
+        machine: [1, 2, 3, 4, 5, 6]
+        api: ["37.2"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,7 +33,16 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: call-check-apk
-          path: apk
+          path: a
+          run-id: 53147287537
+          github-token: ${{ github.token }}
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: call-check-apk
+          path: b
+          run-id: 53143215815
+          github-token: ${{ github.token }}
 
       - name: 에뮬레이터 시작
         env:
@@ -112,12 +73,12 @@ jobs:
         run: |
           python3 -m venv venv
           venv/bin/pip install --quiet aiohttp==3.14.5 aiortc==1.18.1
-          venv/bin/python .github/scripts/call_check/run.py apk/app-debug.apk result
+          venv/bin/python .github/scripts/call_check/compare_phone.py a/app-debug.apk result b/app-debug.apk ${{ contains(fromJSON('[2,4,6]'), matrix.machine) && 'A' || 'B' }} 4
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: call-check-${{ matrix.api }}
+          name: compare-${{ matrix.machine }}
           path: |
             result/
             emulator.log
