@@ -1,7 +1,8 @@
 T.mate 기기 안 받아쓰기 모델
 ============================
 
-구음장애가 있는 사람의 한국어 말을 글로 옮기도록 openai/whisper-small을 다시 학습한 모델입니다.
+청각장애로 발음이 불분명해진 한국어 말을 알아듣는 것이 목적인 모델입니다.
+AI 허브의 구음장애 음성으로 openai/whisper-small을 다시 학습했습니다.
 encoder.onnx, decoder.onnx, tokens.txt에 해당합니다.
 
 바탕 모델
