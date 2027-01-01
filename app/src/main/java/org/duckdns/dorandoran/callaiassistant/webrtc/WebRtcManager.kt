@@ -1465,6 +1465,8 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                 // 신호 누락을 막기 위해 listening/join 소켓 모두로 전송 시도
                 signalingManager?.sendSignalingMessage(json.toString())
                 webSocket?.send(json.toString())
+                // 서버가 수락을 받지 못했으면 수신자의 hangup을 무시하므로, 거절로도 알려 발신자의 벨을 멈춘다.
+                if (useListeningSocketForSignaling && !hasEverConnected) signalingManager?.sendReject(effectiveCallId)
                 hangupSent = true
                 log("WS -> hangup sent")
                 // 웹소켓 닫기를 지연시켜 서버로 메시지가 전달될 시간을 확보
