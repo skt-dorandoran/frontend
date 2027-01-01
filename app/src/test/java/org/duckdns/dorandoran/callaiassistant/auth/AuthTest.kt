@@ -4,16 +4,17 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import org.duckdns.dorandoran.callaiassistant.ui.screens.accessCodeError
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
@@ -38,7 +39,7 @@ class AuthTest {
     private fun url(server: MockWebServer) = server.url("/").toString().trimEnd('/')
 
     private fun repository(store: TokenStore) =
-        AuthRepository(store, AuthApi(plain, url(backend)) { nowMs }) { nowMs }
+        AuthRepository(store, AuthApi(plain, url(backend)) { nowMs }, { nowMs }, { nowMs })
 
     /** [ageRatio]만큼 유효 기간이 지난 토큰이 저장된 상태 */
     private fun registered(ageRatio: Double = 0.0): AuthRepository {
@@ -46,9 +47,9 @@ class AuthTest {
         return repository(MemoryStore(AuthToken("old", 0, LIFETIME_MS)))
     }
 
-    private fun client(auth: AuthRepository, onRefresh: () -> Unit = {}): OkHttpClient =
+    private fun client(auth: AuthRepository, onRequestToken: () -> Unit = {}): OkHttpClient =
         plain.newBuilder()
-            .addInterceptor(AuthInterceptor(auth, listOf(url(backend), url(backend).replace("http:", "ws:")), onRefresh))
+            .addInterceptor(AuthInterceptor(auth, listOf(url(backend), url(backend).replace("http:", "ws:")), onRequestToken))
             .build()
 
     private fun tokenResponse(value: String = "new") = MockResponse()
@@ -58,55 +59,125 @@ class AuthTest {
         client.newCall(Request.Builder().url(url).build()).execute().use { it.code }
 
     @Test
-    fun register_sendsCodeWithoutTokenAndStoresOnlyToken() {
+    fun register_sendsEmptyBodyWithoutTokenAndStoresToken() {
         backend.enqueue(tokenResponse())
         val store = MemoryStore()
         val auth = repository(store)
-        assertEquals(AiNotice.CODE_REQUIRED, auth.notice.value)
+        assertFalse(auth.registered.value)
+        assertNull(auth.notice.value)
 
-        assertTrue(auth.register(" code ") is AuthResult.Success)
+        assertEquals("new", auth.ensureToken()?.value)
 
         val request = backend.takeRequest()
         assertEquals("/api/v1/auth/register", request.path)
         assertNull(request.getHeader("Authorization"))
-        assertEquals("code", JSONObject(request.body.readUtf8()).getString("accessCode"))
+        assertEquals("{}", request.body.readUtf8())
         assertEquals("new", store.saved?.value)
         assertEquals(LIFETIME_MS, store.saved?.expiresAtMs)
-        assertEquals(AuthState.REGISTERED, auth.state.value)
-        assertNull(auth.notice.value)
+        assertTrue(auth.registered.value)
     }
 
     @Test
-    fun register_distinguishesFailures() {
+    fun savedToken_isUsedWithoutRegistering() {
+        val auth = registered()
+        assertTrue(auth.registered.value)
+        assertEquals("old", auth.ensureToken()?.value)
+        assertEquals(0, backend.requestCount)
+    }
+
+    @Test
+    fun concurrentRegister_sendsOneRequest() {
+        for (response in listOf(tokenResponse(), MockResponse().setResponseCode(500))) {
+            val auth = repository(MemoryStore())
+            val before = backend.requestCount
+            backend.enqueue(response.setHeadersDelay(200, TimeUnit.MILLISECONDS))
+            val start = CountDownLatch(1)
+            val threads = List(8) { thread { start.await(); auth.ensureToken() } }
+            start.countDown()
+            threads.forEach { it.join(5000) }
+            assertEquals(before + 1, backend.requestCount)
+        }
+    }
+
+    @Test
+    fun failedRegister_waitsLongerEachTimeAndStops() {
         val auth = repository(MemoryStore())
-        backend.enqueue(MockResponse().setResponseCode(401))
-        backend.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "90"))
-        backend.enqueue(MockResponse().setResponseCode(500))
-        backend.enqueue(MockResponse().setBody("not json"))
+        val delays = mutableListOf<Long>()
+        while (true) {
+            backend.enqueue(MockResponse().setResponseCode(500))
+            assertNull(auth.ensureToken())
+            val delay = auth.registerDelayMs() ?: break
+            delays += delay
+            nowMs += delay - 1
+            assertNull(auth.ensureToken())
+            assertEquals(delays.size, backend.requestCount)
+            nowMs += 1
+        }
+        assertEquals(listOf(5_000L, 10_000L, 20_000L, 40_000L), delays.take(4))
+        assertEquals(TimeUnit.MINUTES.toMillis(30), delays.last())
+        assertEquals(12, backend.requestCount)
 
-        val messages = List(4) { accessCodeError(auth.register("code")) }
+        nowMs += TimeUnit.DAYS.toMillis(1)
+        assertNull(auth.ensureToken())
+        assertEquals(12, backend.requestCount)
 
-        assertTrue(messages[0]!!.contains("맞지 않아요"))
-        assertTrue(messages[1]!!.contains("2분 뒤에"))
-        assertTrue(messages[2]!!.contains("서버에 연결하지 못했어요"))
-        assertEquals(messages[2], messages[3])
-        assertEquals(AuthState.UNREGISTERED, auth.state.value)
+        // 네트워크에 다시 연결되면 이어서 등록한다.
+        auth.allowRegister()
+        backend.enqueue(tokenResponse())
+        repeat(12) { backend.takeRequest() }
+        assertNotNull(auth.ensureToken())
     }
 
     @Test
-    fun register_reportsConnectionFailure() {
+    fun failedRegister_followsRetryAfterEvenIfNetworkChanges() {
+        val auth = repository(MemoryStore())
+        backend.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "90"))
+        assertNull(auth.ensureToken())
+        auth.allowRegister()
+        assertEquals(90_000L, auth.registerDelayMs())
+    }
+
+    @Test
+    fun register_survivesBadResponseAndConnectionFailure() {
+        backend.enqueue(MockResponse().setBody("not json"))
+        assertNull(repository(MemoryStore()).ensureToken())
         val auth = repository(MemoryStore())
         backend.shutdown()
-        assertEquals(AuthResult.Unavailable, auth.register("code"))
+        assertNull(auth.ensureToken())
+        assertFalse(auth.registered.value)
     }
 
     @Test
-    fun failedReRegistration_keepsExistingToken() {
-        backend.enqueue(MockResponse().setResponseCode(401))
-        val auth = registered()
-        auth.register("wrong")
-        assertEquals("old", auth.currentToken()?.value)
-        assertEquals(AuthState.REGISTERED, auth.state.value)
+    fun keeper_retriesByItselfAndRightAfterNetworkReturns() {
+        val executor = Executors.newSingleThreadScheduledExecutor()
+        try {
+            val api = AuthApi(plain, url(backend))
+            val clock = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) }
+            val auth = AuthRepository(MemoryStore(), api, elapsed = clock)
+            backend.enqueue(MockResponse().setResponseCode(500))
+            backend.enqueue(tokenResponse())
+            TokenKeeper(auth, executor).check()
+            assertNotNull(backend.takeRequest(5, TimeUnit.SECONDS))
+            assertNull(backend.takeRequest(3, TimeUnit.SECONDS))
+            assertNotNull(backend.takeRequest(5, TimeUnit.SECONDS))
+
+            // 오래 기다려야 하는 상태에서도 다시 연결되면 바로 등록한다.
+            nowMs = 0
+            val waiting = repository(MemoryStore())
+            repeat(5) {
+                backend.enqueue(MockResponse().setResponseCode(500))
+                waiting.ensureToken()
+                backend.takeRequest()
+                if (it < 4) nowMs += waiting.registerDelayMs()!!
+            }
+            nowMs += 6_000
+            assertEquals(74_000L, waiting.registerDelayMs())
+            backend.enqueue(tokenResponse())
+            TokenKeeper(waiting, executor).retryNow()
+            assertNotNull(backend.takeRequest(3, TimeUnit.SECONDS))
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     @Test
@@ -135,33 +206,69 @@ class AuthTest {
     }
 
     @Test
-    fun unregistered_doesNotSendRequest() {
+    fun unregistered_registersThenSendsRequest() {
         val client = client(repository(MemoryStore()))
-        assertThrows(AuthRequiredException::class.java) { get(client, url(backend) + "/api/v1/x") }
-        assertEquals(0, backend.requestCount)
+        backend.enqueue(tokenResponse())
+        backend.enqueue(MockResponse())
+        assertEquals(200, get(client, url(backend) + "/api/v1/x"))
+        assertEquals("/api/v1/auth/register", backend.takeRequest().path)
+        assertEquals("Bearer new", backend.takeRequest().getHeader("Authorization"))
     }
 
     @Test
-    fun http401_clearsTokenAndStopsRequests() {
+    fun registerFailure_doesNotSendRequestAndTellsOnlyAiTextIsUnavailable() {
+        var requested = 0
+        val auth = repository(MemoryStore())
+        val client = client(auth) { requested++ }
+        backend.enqueue(MockResponse().setResponseCode(500))
+        assertThrows(AuthRequiredException::class.java) { get(client, url(backend) + "/api/v1/x") }
+        assertNull(auth.notice.value)
+        assertThrows(AuthRequiredException::class.java) { get(client, url(backend) + "/api/v1/ai/correct-speech") }
+        assertEquals(AiNotice.AI_UNAVAILABLE, auth.notice.value)
+        assertEquals(1, backend.requestCount)
+        assertEquals(2, requested)
+    }
+
+    @Test
+    fun rejectedToken_isReplacedAndRequestIsSentAgain() {
         val store = MemoryStore(AuthToken("old", 0, LIFETIME_MS))
         val auth = repository(store)
-        val client = client(auth)
         backend.enqueue(MockResponse().setResponseCode(401).setHeader("WWW-Authenticate", "Bearer"))
+        backend.enqueue(tokenResponse())
+        backend.enqueue(MockResponse())
 
+        assertEquals(200, get(client(auth), url(backend) + "/api/v1/x"))
+
+        assertEquals(listOf("Bearer old", null, "Bearer new"), List(3) { backend.takeRequest().getHeader("Authorization") })
+        assertEquals("new", store.saved?.value)
+        assertEquals(0L, auth.registerDelayMs())
+    }
+
+    @Test
+    fun newTokenRejectedAgain_doesNotRegisterInLoop() {
+        val auth = registered()
+        val client = client(auth)
+        val unauthorized = MockResponse().setResponseCode(401)
+        listOf(unauthorized, tokenResponse(), unauthorized).forEach(backend::enqueue)
         assertEquals(401, get(client, url(backend) + "/api/v1/x"))
-        assertThrows(AuthRequiredException::class.java) { get(client, url(backend) + "/api/v1/x") }
+        assertFalse(auth.registered.value)
 
-        assertEquals(1, backend.requestCount)
-        assertNull(store.saved)
-        assertEquals(AiNotice.CODE_REJECTED, auth.notice.value)
+        assertThrows(AuthRequiredException::class.java) { get(client, url(backend) + "/api/v1/x") }
+        assertEquals(3, backend.requestCount)
+
+        nowMs += 5_000
+        listOf(tokenResponse(), unauthorized).forEach(backend::enqueue)
+        assertEquals(401, get(client, url(backend) + "/api/v1/x"))
+        assertEquals(10_000L, auth.registerDelayMs())
     }
 
     @Test
     fun late401ForOldToken_keepsNewToken() {
         val auth = registered()
         val old = auth.currentToken()!!
+        auth.onTokenRejected(old)
         backend.enqueue(tokenResponse())
-        auth.register("code")
+        auth.ensureToken()
         auth.onTokenRejected(old)
         assertEquals("new", auth.currentToken()?.value)
     }
@@ -274,7 +381,7 @@ class AuthTest {
         nowMs += TimeUnit.MINUTES.toMillis(11)
         backend.enqueue(MockResponse().setResponseCode(401))
         auth.refreshIfNeeded()
-        assertEquals(AuthState.REJECTED, auth.state.value)
+        assertFalse(auth.registered.value)
     }
 
     @Test

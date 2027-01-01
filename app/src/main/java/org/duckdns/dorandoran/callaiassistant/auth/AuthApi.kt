@@ -10,7 +10,7 @@ import org.json.JSONObject
 sealed interface AuthResult {
     class Success(val token: AuthToken) : AuthResult
 
-    /** 접속 코드가 틀렸거나 토큰이 무효 또는 만료됨 */
+    /** 토큰이 무효이거나 만료됨 */
     data object Unauthorized : AuthResult
     data class TooManyAttempts(val retryAfterSeconds: Long?) : AuthResult
 
@@ -18,16 +18,14 @@ sealed interface AuthResult {
     data object Unavailable : AuthResult
 }
 
-/** 접속 코드 등록과 토큰 갱신. 호출한 스레드에서 실행하므로 메인 스레드에서 부르지 않는다. */
+/** 기기 등록과 토큰 갱신. 호출한 스레드에서 실행하므로 메인 스레드에서 부르지 않는다. */
 class AuthApi(
     private val client: OkHttpClient,
     private val baseUrl: String,
     private val now: () -> Long = System::currentTimeMillis
 ) {
-    fun register(accessCode: String): AuthResult {
-        val body = JSONObject().put("accessCode", accessCode).toString()
-            .toRequestBody("application/json".toMediaType())
-        return execute("/api/v1/auth/register") { post(body) }
+    fun register(): AuthResult = execute("/api/v1/auth/register") {
+        post("{}".toRequestBody("application/json".toMediaType()))
     }
 
     fun refresh(token: AuthToken): AuthResult = execute("/api/v1/auth/refresh") {

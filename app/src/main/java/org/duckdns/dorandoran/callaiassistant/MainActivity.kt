@@ -96,8 +96,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
-import org.duckdns.dorandoran.callaiassistant.auth.AuthState
-import org.duckdns.dorandoran.callaiassistant.ui.screens.AccessCodeScreen
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.ui.screens.IncomingCallScreen
 import org.duckdns.dorandoran.callaiassistant.ui.navigation.CallNavHost
@@ -401,6 +399,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        ApiClient.retryTokenNow()
         refreshProximityControl()
     }
 
@@ -772,6 +771,7 @@ private fun PhoneAppContent(
         activity.setCallStarting(true)
         coroutineScope.launch {
             if (!callSignalingManager.isListening.value) {
+                ApiClient.retryTokenNow()
                 callSignalingManager.startListening()
                 val ready = withTimeoutOrNull(2000) {
                     callSignalingManager.isListening.first { it }
@@ -1371,18 +1371,8 @@ private fun OnboardingFlow(
     var step by remember { mutableStateOf(0) }
     when (step) {
         0 -> OnboardingIntroScreen(onStart = { step = 1 }) // 1. 인트로 끝나면 step 1로 이동
-        1 -> OnboardingPermissionsScreen(
-            onAgreeComplete = {
-                val registered = ApiClient.auth.state.value == AuthState.REGISTERED
-                if (registered) onComplete() else step = 2
-            }
-        )
-        // 접속 코드는 나중에 설정에서도 등록할 수 있다. 끝나면 onComplete(권한 요청) 실행
-        else -> AccessCodeScreen(
-            skipLabel = "나중에 입력",
-            onSkip = onComplete,
-            onRegistered = onComplete
-        )
+        // 동의가 끝나면 onComplete(권한 요청) 실행
+        else -> OnboardingPermissionsScreen(onAgreeComplete = onComplete)
     }
 }
 

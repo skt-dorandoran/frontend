@@ -20,7 +20,7 @@ BACKGROUND_SECONDS = 60
 WAKE_REPEATS = 10
 PERMISSIONS = ["CALL_PHONE", "READ_CALL_LOG", "READ_CONTACTS", "READ_PHONE_STATE", "READ_PHONE_NUMBERS",
                "RECORD_AUDIO", "POST_NOTIFICATIONS"]
-SCREENS = ["AccessCodeActivity", "CallIntroPromptActivity", "MyPhoneNumberActivity", "OneClickReplyActivity",
+SCREENS = ["CallIntroPromptActivity", "MyPhoneNumberActivity", "OneClickReplyActivity",
            "ServiceTermsActivity", "SettingsActivity", "VoiceCloneSettingsActivity", "VoiceTrainingActivity"]
 apk, out = sys.argv[1], pathlib.Path(sys.argv[2])
 results, failures = {}, []
@@ -169,13 +169,14 @@ def set_up():
        " && echo 1 > no_backup/onboarding_initialized_v1'")
 
 
-async def register():
-    await run(sh, f"am start -W -n {PKG}/.AccessCodeActivity")
-    if not await tap("접속 코드"):
-        raise RuntimeError("접속 코드 화면이 열리지 않음")
-    await run(sh, "input text testcode")
-    await run(sh, "input keyevent KEYCODE_ENTER")
-    await asyncio.sleep(3)
+async def check_registration(peer):
+    """앱을 처음 켜면 묻지 않고 한 번만 등록하고, 앱을 다시 켜도 받은 토큰을 그대로 쓴다."""
+    start = time.time()
+    await open_app(peer)
+    record("첫 실행부터 수신 대기까지(초)", round(time.time() - start, 1))
+    await run(sh, f"am force-stop {PKG}")
+    await open_app(peer)
+    expect("자동 등록 한 번, 재실행 뒤 토큰 유지", peer.registrations == ["{}"], len(peer.registrations))
 
 
 async def open_app(peer):
@@ -401,7 +402,7 @@ async def main():
         # 켠 직후에는 시스템이 셀룰러를 끊으면서 통화 길이 바뀔 수 있는데, aiortc는 새 길로 옮기지 못한다. 길이 바뀌는 경우는 reconnect.py가 본다.
         await run(sh, "svc data disable")
         await unlock()
-        await register()
+        await check_registration(peer)
         await capture_screens()
         await check_background_mic(peer)
         await run(sh, f"locksettings set-pin {PIN}")

@@ -19,12 +19,10 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.navigation.compose.rememberNavController
-import org.duckdns.dorandoran.callaiassistant.AccessCodeActivity
 import org.duckdns.dorandoran.callaiassistant.CallIntroPromptActivity
 import org.duckdns.dorandoran.callaiassistant.CallPermissionsActivity
 import org.duckdns.dorandoran.callaiassistant.ContactSearchResultsActivity
@@ -190,7 +188,7 @@ private fun Typing(extra: CallViewModel.() -> Unit = {}, isReconnecting: Boolean
     )
 }
 
-/** 시험에서는 접속 코드를 등록할 수 없어 안내를 직접 바꾼다. 화면이 끝나면 되돌린다. */
+/** 시험에서는 서버에 연결하지 않으므로 안내를 직접 바꾼다. 화면이 끝나면 되돌린다. */
 @Composable
 private fun WithNotice(notice: AiNotice, content: @Composable () -> Unit) {
     androidx.compose.runtime.DisposableEffect(notice) {
@@ -218,7 +216,6 @@ val screenCases = listOf(
     ScreenCase("onboarding-terms", content = { OnboardingPermissionsScreen(onAgreeComplete = {}) }),
     ScreenCase("missing-permissions", content = { MainActivityScreen("MissingPermissionsWarningScreen", 2) }),
     ScreenCase("default-dialer", content = { MainActivityScreen("DefaultDialerRequestScreen", 3) }),
-    ScreenCase("access-code", AccessCodeActivity::class.java),
     ScreenCase("dialer", content = { DialerScreen() }),
     ScreenCase("dialer-number", content = { DialerScreen(initialPhoneNumber = NUMBER, lastCalledNumber = NUMBER) }),
     ScreenCase("history-empty", content = { MainScaffold { CallHistoryScreen(modifier = it) } }),
@@ -307,23 +304,22 @@ val screenCases = listOf(
     ScreenCase("one-click-reply", OneClickReplyActivity::class.java, prepare = saveReplies),
     ScreenCase("terms", ServiceTermsActivity::class.java),
     ScreenCase("contact-search", ContactSearchResultsActivity::class.java),
-    ScreenCase("access-code-keyboard", AccessCodeActivity::class.java, keyboardHeightDp = 260),
     ScreenCase("my-number-keyboard", MyPhoneNumberActivity::class.java, keyboardHeightDp = 260),
     ScreenCase(
         "typing-keyboard", hidesNavigationBar = true, keyboardHeightDp = 260,
-        prepare = saveReplies, content = { Typing() }
+        prepare = saveReplies, content = { WithNotice(AiNotice.AI_QUOTA_EXCEEDED) { Typing() } }
     ),
     ScreenCase(
         "typing-keyboard-long", hidesNavigationBar = true, keyboardHeightDp = 260,
-        prepare = saveReplies, content = { Typing(longSuggestions) }
+        prepare = saveReplies, content = { WithNotice(AiNotice.AI_QUOTA_EXCEEDED) { Typing(longSuggestions) } }
     ),
     // 접힌 항목이 있으면 펼친다. 자리가 넉넉해 접히지 않은 크기에서는 그대로다.
     ScreenCase(
         "typing-keyboard-opened", hidesNavigationBar = true, keyboardHeightDp = 260,
-        prepare = saveReplies, content = { Typing(longSuggestions) },
+        prepare = saveReplies, content = { WithNotice(AiNotice.AI_QUOTA_EXCEEDED) { Typing(longSuggestions) } },
         act = {
             openFolded("빠른 문구 3개")
-            openFolded("접속 코드를 등록하지 않아 AI 기능을 쓸 수 없어요.")
+            openFolded("AI 사용량을 다 써서")
         }
     ),
     // 빠른 문구를 펼쳐 추천 답변이 가려진 동안 새 추천이 오면 글자로 알린다.
@@ -340,8 +336,8 @@ val screenCases = listOf(
         }
     ),
     ScreenCase("call-caption-long-opened", hidesNavigationBar = true, content = {
-        InCall(WebRtcConnectionState.IN_CALL, extra = caption(LONG_CAPTION))
-    }, act = { openFolded("접속 코드를 등록하지 않아 AI 기능을 쓸 수 없어요.") }),
+        WithNotice(AiNotice.AI_QUOTA_EXCEEDED) { InCall(WebRtcConnectionState.IN_CALL, extra = caption(LONG_CAPTION)) }
+    }, act = { openFolded("AI 사용량을 다 써서") }),
     // 아래는 내용이 많거나 긴 상태
     ScreenCase("dialer-last", content = { MainScaffold { DialerScreen(modifier = it, lastCalledNumber = NUMBER) } }),
     ScreenCase(
@@ -387,10 +383,7 @@ val screenCases = listOf(
         InCall(WebRtcConnectionState.IN_CALL, extra = caption("목요일 오후 두 시 괜찮으세요?"))
     }),
     ScreenCase("call-caption-long", hidesNavigationBar = true, content = {
-        InCall(
-            WebRtcConnectionState.IN_CALL,
-            extra = caption(LONG_CAPTION)
-        )
+        WithNotice(AiNotice.AI_QUOTA_EXCEEDED) { InCall(WebRtcConnectionState.IN_CALL, extra = caption(LONG_CAPTION)) }
     }),
     ScreenCase("typing-many", hidesNavigationBar = true, prepare = saveReplies, content = {
         Typing({ manyMessages(); longSuggestions() })
@@ -403,11 +396,6 @@ val screenCases = listOf(
             it.boundsInRoot.right <= field.left + 1f && field.contains(androidx.compose.ui.geometry.Offset(field.left + 1f, it.boundsInRoot.center.y))
         }
         buttons[index].performClick()
-    }),
-    ScreenCase("access-code-error", AccessCodeActivity::class.java, act = {
-        onNode(hasSetTextAction()).performTextInput("0000")
-        onNodeWithText("등록").performScrollTo().performClick()
-        waitForText("다시")
     }),
     ScreenCase("intro-prompt-keyboard", CallIntroPromptActivity::class.java, keyboardHeightDp = 260, prepare = {
         SettingsStore.ensureCallIntroPromptDefaults(it)

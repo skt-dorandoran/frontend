@@ -1,11 +1,15 @@
 package org.duckdns.dorandoran.callaiassistant.util
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.util.Log
 import okhttp3.OkHttpClient
 import org.duckdns.dorandoran.callaiassistant.auth.AuthApi
 import org.duckdns.dorandoran.callaiassistant.auth.AuthInterceptor
 import org.duckdns.dorandoran.callaiassistant.auth.AuthRepository
 import org.duckdns.dorandoran.callaiassistant.auth.KeystoreTokenStore
+import org.duckdns.dorandoran.callaiassistant.auth.TokenKeeper
 import org.duckdns.dorandoran.callaiassistant.webrtc.IceServerRepository
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -13,15 +17,18 @@ import java.util.concurrent.TimeUnit
 /** 앱이 함께 쓰는 HTTP 클라이언트와 인증 상태. [init]은 [Application][android.app.Application]에서 한 번 부른다. */
 object ApiClient {
     private lateinit var appContext: Context
-    private val refreshExecutor = Executors.newSingleThreadExecutor()
+    private val tokenKeeper by lazy { TokenKeeper(auth, Executors.newSingleThreadScheduledExecutor()) }
 
     /** 토큰을 붙이지 않는 클라이언트. 백엔드가 아닌 서버(WhisperX 등)와 등록, 갱신에 쓴다. */
     val plain: OkHttpClient by lazy { OkHttpClient() }
 
+    /** 등록을 기다리는 통화와 AI 요청이 오래 막히지 않게 시간을 제한한다. */
+    private val registration by lazy { plain.newBuilder().callTimeout(10, TimeUnit.SECONDS).build() }
+
     val auth: AuthRepository by lazy {
         AuthRepository(
             store = KeystoreTokenStore(appContext),
-            api = AuthApi(plain, NetworkUrlUtil.DORANDORAN_HTTPS_BASE_URL)
+            api = AuthApi(registration, NetworkUrlUtil.DORANDORAN_HTTPS_BASE_URL)
         )
     }
 
@@ -35,7 +42,7 @@ object ApiClient {
                         NetworkUrlUtil.DORANDORAN_HTTPS_BASE_URL,
                         NetworkUrlUtil.SIGNALING_URL
                     ),
-                    requestRefresh = ::refreshTokenIfNeeded
+                    requestToken = { tokenKeeper.check() }
                 )
             )
             .build()
@@ -59,8 +66,19 @@ object ApiClient {
         appContext = context.applicationContext
     }
 
-    /** 필요하면 백그라운드에서 토큰을 갱신한다. */
-    fun refreshTokenIfNeeded() {
-        refreshExecutor.execute { auth.refreshIfNeeded() }
+    /** 앱이 켜질 때 부른다. 백그라운드에서 토큰을 준비하고, 네트워크에 연결될 때마다 다시 확인한다. */
+    fun keepToken() {
+        tokenKeeper.check()
+        try {
+            appContext.getSystemService(ConnectivityManager::class.java)
+                .registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) = tokenKeeper.retryNow()
+                })
+        } catch (e: RuntimeException) {
+            Log.w("ApiClient", "Network callback is unavailable: ${e.javaClass.simpleName}")
+        }
     }
+
+    /** 사용자가 앱을 열거나 전화를 걸 때 부른다. 등록하지 못한 상태면 기다리지 않고 다시 시도한다. */
+    fun retryTokenNow() = tokenKeeper.retryNow()
 }

@@ -188,7 +188,6 @@ async def main():
     try:
         await run(sh, "svc data disable")
         await check.unlock()
-        await check.register()
         await check.open_app(peer)
         record("통화 전 메모리(MB)", await run(memory))
         started = await run(clock)
