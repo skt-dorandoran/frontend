@@ -33,7 +33,7 @@ class KeystoreTokenStore(context: Context) : TokenStore {
             val json = JSONObject(String(cipher.doFinal(bytes, IV_BYTES, bytes.size - IV_BYTES), Charsets.UTF_8))
             AuthToken(json.getString("token"), json.getLong("issuedAt"), json.getLong("expiresAt"))
         } catch (e: Exception) {
-            // 키가 사라졌거나 파일이 손상되면 복구할 수 없으므로 접속 코드를 다시 받는다.
+            // 키가 사라졌거나 파일이 손상되면 복구할 수 없으므로 기기를 다시 등록한다.
             Log.w(TAG, "Stored token is unreadable: ${e.javaClass.simpleName}")
             clear()
             null

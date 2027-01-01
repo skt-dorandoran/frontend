@@ -16,7 +16,7 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performTextInput
-import org.duckdns.dorandoran.callaiassistant.AccessCodeActivity
+import org.duckdns.dorandoran.callaiassistant.MyPhoneNumberActivity
 import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
@@ -36,7 +36,7 @@ class FoldStateTest {
     /** 번호를 누르던 중에 펼치고, 돌리고, 다시 접는다. */
     @Test
     fun dialedNumberSurvivesFoldingAndRotation() {
-        val controller = Robolectric.buildActivity(AccessCodeActivity::class.java).setup()
+        val controller = Robolectric.buildActivity(MyPhoneNumberActivity::class.java).setup()
         val activity = controller.get()
         activity.setContent { CallaiassistantTheme { HomeScreen(selectedTab = 0, onSelectTab = {}) } }
         rule.waitForIdle()
@@ -54,7 +54,7 @@ class FoldStateTest {
     /** 세로 고정은 태블릿과 펼친 폴드에서만 풀린다. */
     @Test
     fun onlyLargeScreensRotate() {
-        val controller = Robolectric.buildActivity(AccessCodeActivity::class.java).setup()
+        val controller = Robolectric.buildActivity(MyPhoneNumberActivity::class.java).setup()
         rule.waitForIdle()
         assertEquals(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, controller.get().requestedOrientation)
         RuntimeEnvironment.setQualifiers("sw673dp-w673dp-h841dp-port-420dpi")
@@ -95,7 +95,7 @@ class FoldStateTest {
 
     @Test
     fun inputSurvivesFolding() {
-        val controller = Robolectric.buildActivity(AccessCodeActivity::class.java).setup()
+        val controller = Robolectric.buildActivity(MyPhoneNumberActivity::class.java).setup()
         val activity = controller.get()
         rule.waitForIdle()
         rule.onNode(hasSetTextAction()).performTextInput("0000")

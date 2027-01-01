@@ -21,7 +21,7 @@ class CallApp : Application() {
         super.onCreate()
         AudioTempFiles.clearStale(cacheDir)
         ApiClient.init(this)
-        ApiClient.refreshTokenIfNeeded()
+        ApiClient.keepToken()
         prewarmScope.launch {
             // Prewarm TTS to reduce first utterance latency.
             TtsManager.prewarm(applicationContext)

@@ -127,15 +127,6 @@
             android:windowSoftInputMode="adjustResize" />
 
         <activity
-            android:name=".AccessCodeActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation|colorMode|fontWeightAdjustment"
-            android:exported="false"
-            android:label="접속 코드"
-            android:screenOrientation="portrait"
-            android:theme="@style/Theme.Callaiassistant"
-            android:windowSoftInputMode="adjustResize" />
-
-        <activity
             android:name=".MyPhoneNumberActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|uiMode|locale|layoutDirection|keyboard|keyboardHidden|navigation|colorMode|fontWeightAdjustment"
             android:exported="false"

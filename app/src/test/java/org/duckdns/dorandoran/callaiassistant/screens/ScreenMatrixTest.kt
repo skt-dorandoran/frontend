@@ -106,7 +106,7 @@ class ScreenMatrixTest(private val screen: String, private val size: String, pri
             .filter { it[1].toFloat() > 0.98f && it.last() == "false" }.map { it[0] }
         val now = shown(File("build/outputs/screens/$name.csv")).toMutableList()
         // 긴 자막과 안내가 함께 나오면 자막을 먼저 보이고 안내는 위로 밀어 스크롤한다.
-        val expected = shown(reference).filterNot { screen == "call-caption-long" && it.startsWith("접속 코드를 등록하지 않아") }
+        val expected = shown(reference).filterNot { screen == "call-caption-long" && it.startsWith("AI 사용량을 다 써서") }
         return expected.filterNot { now.remove(it) }
     }
 

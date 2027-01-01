@@ -4,7 +4,6 @@ import org.duckdns.dorandoran.callaiassistant.ui.components.WordWrapText
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalInDetailPane
 import org.duckdns.dorandoran.callaiassistant.ui.theme.TabletLayout
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalTabletLayout
-import org.duckdns.dorandoran.callaiassistant.ui.screens.AccessCodeScreen
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.VerticalDivider
@@ -47,9 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
-import org.duckdns.dorandoran.callaiassistant.auth.AuthState
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
-import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import kotlin.math.roundToInt
 import org.duckdns.dorandoran.callaiassistant.ui.components.FilledSwitch
 
@@ -68,7 +65,6 @@ class SettingsActivity : ComponentActivity() {
 }
 
 internal enum class SettingsDetail(val activity: Class<out ComponentActivity>) {
-    ACCESS_CODE(AccessCodeActivity::class.java),
     VOICE_CLONE(VoiceCloneSettingsActivity::class.java),
     MY_PHONE_NUMBER(MyPhoneNumberActivity::class.java),
     ONE_CLICK_REPLY(OneClickReplyActivity::class.java),
@@ -84,7 +80,7 @@ private fun SettingsScreen(onOpen: (SettingsDetail) -> Unit, onBack: () -> Unit)
     // 글자를 크게 키워 목록이 좁아지면 한 화면씩 보인다.
     val twoPane = isTablet && width / LocalDensity.current.fontScale.coerceAtLeast(1f) >= 400.dp
     var opened by rememberSaveable { mutableStateOf<SettingsDetail?>(null) }
-    val shown = opened ?: SettingsDetail.ACCESS_CODE
+    val shown = opened ?: SettingsDetail.VOICE_CLONE
 
     BackHandler(enabled = opened != null && !twoPane) { opened = null }
     Row(modifier = Modifier.fillMaxSize()) {
@@ -118,14 +114,6 @@ private fun SettingsDetailContent(detail: SettingsDetail, onClose: () -> Unit) {
     val context = LocalContext.current
     val inPane = LocalInDetailPane.current
     when (detail) {
-        SettingsDetail.ACCESS_CODE -> AccessCodeScreen(
-            skipLabel = if (inPane) null else "닫기",
-            onSkip = onClose,
-            onRegistered = {
-                Toast.makeText(context, "접속 코드를 등록했어요.", Toast.LENGTH_SHORT).show()
-                if (!inPane) onClose()
-            }
-        )
         SettingsDetail.VOICE_CLONE -> VoiceCloneSettingsContent(onBack = onClose)
         // 옆 칸에서는 저장해도 화면이 닫히지 않으므로 저장됐다고 알린다.
         SettingsDetail.MY_PHONE_NUMBER -> MyPhoneNumberContent(
@@ -147,7 +135,6 @@ private fun SettingsContent(
     onBack: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val authState by ApiClient.auth.state.collectAsState()
     var textSizeStep by remember { mutableFloatStateOf(SettingsStore.getCallTextSizeStep(context).toFloat()) }
     var isSilenceInterventionTtsEnabled by remember {
         mutableStateOf(SettingsStore.isSilenceInterventionTtsEnabled(context))
@@ -345,19 +332,6 @@ private fun SettingsContent(
                 SettingsDivider()
 
                 // --- Menu Items ---
-                SettingsMenuRow(
-                    title = "접속 코드",
-                    description = when (authState) {
-                        AuthState.REGISTERED -> "등록됨"
-                        AuthState.UNREGISTERED -> "등록하면 자막과 AI 기능을 쓸 수 있어요"
-                        AuthState.REJECTED -> "다시 입력해야 자막과 AI 기능을 쓸 수 있어요"
-                    },
-                    titleFontSize = 15.sp,
-                    selected = selected == SettingsDetail.ACCESS_CODE,
-                    onClick = { onOpen(SettingsDetail.ACCESS_CODE) }
-                )
-                SettingsDivider()
-
                 SettingsMenuRow(
                     title = "음성 클론",
                     description = "미리 등록한 목소리로 통화 중 입력한 문장을 읽어드려요",

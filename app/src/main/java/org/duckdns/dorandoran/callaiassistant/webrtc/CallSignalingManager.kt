@@ -20,6 +20,7 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
+import org.duckdns.dorandoran.callaiassistant.auth.AuthRequiredException
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import java.util.concurrent.atomic.AtomicReference
@@ -89,6 +90,13 @@ class CallSignalingManager(private val context: Context) {
     /** 수신 대기 연결이 맺어질 때마다 호출. 통화 중이면 [WebRtcManager]가 통화에 다시 참여한다. */
     var onListeningConnected: (() -> Unit)? = null
 
+    init {
+        // 기기 등록이 끝나면 재연결 간격을 기다리지 않고 바로 수신 대기를 시작한다.
+        scope.launch(Dispatchers.Default) {
+            ApiClient.auth.registered.collect { if (it && keepListening.get()) startListening() }
+        }
+    }
+
     /**
      * 앱 시작 시 호출 - room 구독하여 수신 대기
      */
@@ -152,7 +160,9 @@ class CallSignalingManager(private val context: Context) {
                 tracker.onConnectionLost()
                 webSocketRef.set(null)
                 isStarting.set(false)
-                scheduleReconnect("failure")
+                // 등록을 기다리던 연결이 실패하는 사이 등록이 끝났으면 바로 연결한다.
+                if (t is AuthRequiredException && ApiClient.auth.registered.value) startListening()
+                else scheduleReconnect("failure")
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
