@@ -7,7 +7,7 @@
 | 저장소 | 역할 |
 | --- | --- |
 | frontend (현재 저장소) | Android 앱 |
-| [backend](https://github.com/skt-dorandoran/backend) | 실시간 STT, 추천 답변, 말 보정, 음성 클론 API |
+| [backend](https://github.com/skt-dorandoran/backend) | 추천 답변, 말 보정, 음성 클론 API |
 | [ai](https://github.com/skt-dorandoran/ai) | 청각장애로 불분명해진 발음을 알아듣기 위한 음성 인식 모델의 학습 코드와 결과 (AI 보정에 사용) |
 
 ## 주요 기능
@@ -62,9 +62,12 @@ flowchart LR
     A[T.mate 앱] <-->|통화 연결 정보| S[시그널링 서버]
     A <-->|음성| P[상대방 앱]
     A -.->|"직접 연결이<br/>안 될 때"| T["STUN/TURN<br/>서버"]
-    A <-->|"음성, 자막<br/>추천 답변, 문장 보정"| B[backend]
+    A <-->|"추천 답변, 문장 보정,<br/>음성 클론"| B[backend]
+    A <-->|"양쪽 음성, 자막"| C["기기 안 자막<br/>(TinyASR)"]
     A <-->|"AI 보정용<br/>음성, 글"| W["기기 안 Whisper<br/>(sherpa-onnx)"]
 ```
+
+내 말과 상대방의 말은 앱에 든 [자막 모델](#기기-안-자막-모델)이 기기 안에서 글로 바꿉니다. 자막을 만들려고 통화 음성을 서버로 보내지 않고, 파일로 저장하지도 않습니다. 침묵과 되묻는 말도 이 자막을 보고 앱에서 판단합니다. 다만 추천 답변을 받을 때는 최근 대화 글이 backend를 거쳐 외부 AI로 전송됩니다.
 
 AI 보정에서 말한 음성은 앱에 든 [받아쓰기 모델](#기기-안-받아쓰기-모델)이 기기 안에서 글로 바꾸고, 글만 backend로 보내 문장을 다듬습니다. 모델을 실행하지 못하면 실시간 자막의 글을 쓰고, 별도 음성 인식 서버를 설정한 빌드는 그 서버를 먼저 씁니다. 이때 말한 음성은 메모리에서만 다루고 파일로 저장하지 않습니다.
 
@@ -76,8 +79,8 @@ AI 보정에서 말한 음성은 앱에 든 [받아쓰기 모델](#기기-안-�
 | `app/src/main/java/.../stt`, `tts` | 음성 인식과 음성 합성 |
 | `app/src/main/java/.../ai`, `voiceclone` | 추천 답변, 말 보정, 음성 클론 API |
 | `app/src/main/java/.../ui` | Compose 화면과 ViewModel |
-| `app/src/main/cpp` | 네이티브 오디오 믹서 (JNI). 지금은 `webrtc/TtsMicMixer.kt`가 믹싱하므로 앱에서 불러오지 않음 |
-| `app/src/main/assets` | 음성 인식, 음성 합성 모델 (AI 보정용 Whisper 모델은 빌드할 때 받음) |
+| `app/src/main/cpp` | 자막 모델을 부르는 JNI와 라이브러리(`tinyasr`), 네이티브 오디오 믹서(지금은 `webrtc/TtsMicMixer.kt`가 믹싱하므로 앱에서 불러오지 않음) |
+| `app/src/main/assets` | 자막, 음성 합성 모델 (AI 보정용 Whisper 모델은 빌드할 때 받음) |
 | `app/libs` | sherpa-onnx AAR, 이전에 쓰던 커스텀 WebRTC AAR |
 | `webrtc-build` | 커스텀 WebRTC 빌드에 쓴 도구와 결과물 |
 
@@ -116,7 +119,6 @@ cp .env.example .env
 | 이름 | 필수 | 설명 | 값을 얻는 방법 |
 | --- | --- | --- | --- |
 | `API_BASE_URL` | O | backend HTTP 주소. `https://`로 시작 | backend를 배포한 주소 |
-| `WS_BASE_URL` | O | 실시간 STT WebSocket 주소. `wss://`로 시작 | backend와 같은 도메인 |
 | `SIGNALING_URL` | O | 통화 시그널링 WebSocket 주소. `wss://`로 시작 | backend의 `signaling` 서버를 배포한 주소. 접속 코드로 받은 토큰으로 연결 |
 | `WHISPER_X_BASE_URL` | | 별도 음성 인식 서버 주소(선택). 비우면 사용 안 함. 넣으면 기기 안에서 받아쓰지 못할 때 AI 보정 음성을 이 서버로 보냄. `http://`는 debug 빌드에서만 가능 | 비워 두면 됨. 직접 운영하는 서버가 있을 때만 입력. `POST /transcribe`로 WAV(`file`)를 받아 `{"text": "..."}`로 답해야 함 |
 | `STUN_URL` | | 예비 STUN 서버. 예) `stun:호스트:3478` | 비워 두면 됨. 앱이 통화할 때 backend에서 받음 |
@@ -139,6 +141,26 @@ Android Studio로 열거나 명령줄에서 빌드합니다. 명령줄은 `ANDRO
 ./gradlew testDebugUnitTest    # 단위 테스트
 ./gradlew lintDebug            # 정적 분석
 ```
+
+### 기기 안 자막 모델
+
+통화 자막은 [TinyASR](https://github.com/dkaraush/tinyasr)의 한국어 모델로 만듭니다. 모델(약 42MB)과 라이브러리가 저장소에 들어 있어 따로 받을 것은 없습니다.
+
+- 모델은 통화할 때 한 번만 올려 내 말과 상대방의 말이 함께 쓰고, 통화가 끝나면 내림
+- 모델을 올리지 못하거나 인식이 많이 밀리면 통화는 그대로 두고 "지금은 이 기기에서 자막을 쓸 수 없어요"라고 안내
+- 처리 시간과 밀린 정도는 `adb logcat -s LiveCaptions`로 확인. 자막 글은 로그에 남기지 않음
+- 라이브러리를 다시 만들 때는 `app/src/main/cpp/tinyasr/build.sh` 사용
+
+공개 음성 120문장(21분)으로 잰 글자 오류율(CER)입니다. 낮을수록 좋습니다. 띄어쓰기와 문장부호는 빼고, 음량을 맞춰 쟀습니다.
+
+| 음성 | 깨끗한 음성 | Opus 압축 | 전화 음질과 잡음 |
+| --- | --- | --- | --- |
+| [Zeroth-Korean](https://www.openslr.org/40/) | 6.77% | 7.08% | 10.09% |
+| [FLEURS](https://huggingface.co/datasets/google/fleurs) 한국어 | 3.11% | 2.99% | 3.88% |
+
+에뮬레이터에서 10분 동안 번갈아 말했을 때, 상대방 말의 첫 글은 말한 뒤 0.55초, 확정된 문장은 2.5초 만에 나왔습니다(중앙값).
+
+**한계**: 모두 글을 읽은 음성이라 실제 대화와 주변 소음에서는 더 틀릴 수 있습니다. 휴대폰에서의 속도는 아직 재지 않았습니다. 짧게 되묻는 "네?"를 "네."로 받아쓰면 되묻는 말로 세지 않습니다.
 
 ### 기기 안 받아쓰기 모델
 
@@ -215,7 +237,6 @@ gh secret set RELEASE_KEYSTORE_PASSWORD
 gh secret set RELEASE_KEY_ALIAS      # 위 명령대로 만들었다면 tmate
 
 gh variable set API_BASE_URL
-gh variable set WS_BASE_URL
 gh variable set SIGNALING_URL
 ```
 
@@ -223,7 +244,7 @@ gh variable set SIGNALING_URL
 | --- | --- | --- |
 | Secret | `RELEASE_KEYSTORE_BASE64`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS` | O |
 | Secret | `TURN_USERNAME`, `TURN_PASSWORD` | |
-| Variable | `API_BASE_URL`, `WS_BASE_URL`, `SIGNALING_URL` | O |
+| Variable | `API_BASE_URL`, `SIGNALING_URL` | O |
 | Variable | `WHISPER_X_BASE_URL`, `STUN_URL`, `TURN_URLS` | |
 
 `STUN_URL`, `TURN_URLS`, `TURN_USERNAME`, `TURN_PASSWORD`는 등록하지 않습니다. 앱이 통화할 때마다 backend(`GET /api/v1/call/ice-servers`)에서 서버 주소와 1시간짜리 TURN 계정을 받습니다. Release의 APK는 누구나 받을 수 있어서 **TURN 계정을 등록하면 그대로 공개됩니다.**
@@ -265,6 +286,7 @@ RELEASE_KEY_ALIAS=tmate
 | OkHttp | 4.12.1 | HTTP, WebSocket |
 | Kotlin Coroutines | 1.11.0 | 비동기 처리 |
 | [WebRTC](https://github.com/webrtc-sdk/android) | 144.7559.15 | 통화, TTS 주입 |
+| [TinyASR](https://github.com/dkaraush/tinyasr) | `82df8aa` | 기기 내 통화 자막 |
 | sherpa-onnx | 1.12.24 | 기기 내 음성 합성, AI 보정 받아쓰기 |
 
 TTS는 `AudioBufferCallback`으로 녹음 버퍼에 섞습니다. 이 기능이 있는 버전만 쓸 수 있습니다. 커스텀 빌드(`webrtc-custom.aar`, `webrtc-patch`)는 되돌릴 때를 위해 남겨 두었고 앱에는 들어가지 않습니다.
@@ -293,6 +315,8 @@ TTS는 `AudioBufferCallback`으로 녹음 버퍼에 섞습니다. 이 기능이 
 ## 라이선스
 
 코드는 [MIT](LICENSE)입니다.
+
+자막에 쓰는 TinyASR의 코드와 모델은 Apache License 2.0이고, 말소리를 찾는 Silero VAD는 MIT입니다. 모델은 주로 [YODAS v3](https://huggingface.co/datasets/espnet/yodas3)(CC BY 3.0)로 학습됐습니다. 전체 고지는 [captions.txt](app/src/main/assets/licenses/captions.txt)에 있고 앱에도 들어갑니다.
 
 기기 안 받아쓰기 모델의 가중치는 바탕 모델과 같은 Apache License 2.0입니다. 전체 고지는 [on-device-stt.txt](app/src/main/assets/licenses/on-device-stt.txt)에 있고 앱에도 들어갑니다.
 
