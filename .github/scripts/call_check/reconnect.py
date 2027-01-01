@@ -12,7 +12,7 @@ from playwright.async_api import async_playwright
 
 import run as check
 from chrome_peer import ChromePeer, Relay
-from run import PKG, adb, expect, failures, out, record, recordings, results, run, screenshot, sh, tap
+from run import PKG, adb, expect, failures, find, out, record, recordings, results, run, screenshot, sh, tap
 
 
 
@@ -158,6 +158,132 @@ async def lasting_cut(peer, app_role):
     await finish(peer)
 
 
+NOTICE = "전화를 연결하지 못했어요"
+
+
+async def dial(peer):
+    """앱에서 전화를 걸고 상대에게 벨이 울릴 때까지 기다린다."""
+    await run(sh, "input keyevent KEYCODE_WAKEUP")
+    await run(sh, "wm dismiss-keyguard")
+    await run(sh, f"am start -W -n {PKG}/.MainActivity -a android.intent.action.VIEW -d tel:01000000000")
+    await asyncio.sleep(3)
+    for _ in range(2):
+        before = peer.ringing
+        if not await tap("통화"):
+            return False
+        for _ in range(10):
+            if peer.ringing != before:
+                return True
+            await asyncio.sleep(0.5)
+    return False
+
+
+async def connected(peer, seconds):
+    """통화가 연결되고 소리가 오갈 때까지 걸린 시간. 연결되지 않으면 None."""
+    start = time.time()
+    try:
+        await asyncio.wait_for(peer.connected.wait(), seconds)
+    except asyncio.TimeoutError:
+        return None
+    took = round(time.time() - start, 1)
+    await asyncio.sleep(3)
+    with Timeline(peer) as line:
+        await asyncio.sleep(7)
+        return took if line.flowing() and await run(recordings) else None
+
+
+async def lost_accept(peer, relay):
+    """받기를 누른 순간 대기 연결이 죽어 있어 수락이 사라져도 연결되는지 본다."""
+    title = "받은 통화, 수락이 사라짐"
+    start = time.time()
+    peer.accept_calls = False
+    await run(sh, f"am start -W -n {PKG}/.MainActivity")
+    await asyncio.sleep(4)
+    await peer.ring()
+    await asyncio.sleep(3)
+    relay.freeze()
+    if not await tap("응답"):
+        expect(title, False, "전화를 받지 못함")
+        return await finish(peer)
+    seconds = await connected(peer, 25)
+    await run(screenshot, "lost-accept")
+    expect(title, seconds is not None, {"seconds": seconds, "events": peer.events, "ended": await run(ended_log, start)})
+    await finish(peer)
+
+
+async def callee_offline(peer, relay):
+    """받은 뒤 앱이 계속 연결되지 않으면 스스로 끝내고, 다시 연결됐을 때 건 쪽의 벨도 멈추는지 본다."""
+    title = "받은 통화, 받은 뒤 계속 끊김"
+    start = time.time()
+    peer.accept_calls = False
+    await run(sh, f"am start -W -n {PKG}/.MainActivity")
+    await asyncio.sleep(4)
+    await peer.ring()
+    await asyncio.sleep(3)
+    relay.freeze()
+    relay.mode = "refuse"
+    ended = []
+    if await tap("응답"):
+        answered = time.time()
+        while time.time() - answered < 45 and not ended:
+            await asyncio.sleep(0.5)
+            ended = await run(ended_log, start)
+    still_ringing = not peer.ended.is_set()
+    relay.mode = "pass"
+    try:
+        await asyncio.wait_for(peer.ended.wait(), 40)
+    except asyncio.TimeoutError:
+        pass
+    expect(title, ended and "connect_timeout" in ended[0] and still_ringing and peer.ended.is_set(),
+           {"ended": ended, "events": peer.events})
+    await finish(peer)
+
+
+async def long_ring(peer):
+    """받지 않는 전화를 앱이 먼저 끊지 않고, 늦게 받아도 연결되는지 본다."""
+    title = "건 통화, 75초 동안 울린 뒤 받음"
+    start = time.time()
+    peer.accept_calls = False
+    if not await dial(peer):
+        expect(title, False, "전화를 걸지 못함")
+        return await finish(peer)
+    await asyncio.sleep(75)
+    ended = await run(ended_log, start)
+    await peer.answer()
+    seconds = await connected(peer, 20)
+    expect(title, not ended and seconds is not None, {"seconds": seconds, "ended_while_ringing": ended})
+    await finish(peer)
+
+
+async def never_connects(peer, app_role):
+    """전화를 받은 뒤 상대의 신호가 오지 않으면 20초쯤 뒤에 스스로 끝내고 화면으로 알리는지 본다."""
+    title = f"{'받은' if app_role == 'callee' else '건'} 통화, 받은 뒤 연결되지 않음"
+    start = time.time()
+    peer.negotiate = False
+    peer.accept_calls = app_role == "caller"
+    if app_role == "callee":
+        await run(sh, f"am start -W -n {PKG}/.MainActivity")
+        await asyncio.sleep(4)
+        await peer.ring()
+        ready = await tap("응답")
+    else:
+        ready = await dial(peer)
+    answered = time.time()
+    ended, shown = [], False
+    while ready and time.time() - answered < 45 and not ended:
+        await asyncio.sleep(0.5)
+        ended = await run(ended_log, start)
+    seconds = round(time.time() - answered, 1)
+    await asyncio.sleep(0.5)
+    await run(screenshot, f"{app_role}-never-connects")
+    if ended and app_role == "caller":  # 수신 화면은 토스트로 알려 화면 정보에 나오지 않으므로 캡처로 본다.
+        shown = await run(find, NOTICE) is not None
+    peer.negotiate = True
+    expect(title, ended and "connect_timeout" in ended[0] and 15 <= seconds <= 30 and (shown or app_role == "callee"),
+           {"seconds": seconds, "ended": ended, "shown": shown, "events": peer.events})
+    await finish(peer)
+
+
 async def finish(peer):
     await peer.hangup()
     await asyncio.sleep(6)
@@ -197,6 +323,11 @@ async def main():
         try:
             await check.unlock()
             await check.register()
+            await lost_accept(peer, relay)
+            await callee_offline(peer, relay)
+            await long_ring(peer)
+            for role in ("callee", "caller"):
+                await never_connects(peer, role)
             for role in ("callee", "caller"):
                 for name, seconds, change, gap in (
                     ("음성 6초 끊김", 6, set_media, None),

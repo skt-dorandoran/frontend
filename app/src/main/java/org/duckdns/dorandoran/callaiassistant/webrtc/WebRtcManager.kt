@@ -703,6 +703,14 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
 
     /** 통화 중 끊긴 연결을 다시 잇는 중이면 true. */
     val isReconnecting: StateFlow<Boolean> = recovery.active
+    private val connector = CallConnector(scope, ::onConnectStep) { endByConnection("connect_timeout") }
+    // 수신자가 전화를 받았는지. 발신자는 서버가 알려 줘야 안다.
+    private var answered = false
+    private var callSocketOpened = false
+
+    /** 연결되지 못하고 끝난 통화의 안내. [onRemoteDisconnected]에서 읽고, 다음 통화를 시작하면 지운다. */
+    var endNotice: String? = null
+        private set
     private var callSocketConnected = false
     private var callSocketRetryJob: Job? = null
     private var callSocketRetries = 0
@@ -808,6 +816,31 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         call()
     }
 
+    private fun onConnectStep(step: CallConnector.Step) {
+        Log.i(TAG, "Call not connected yet: $step signaling=${if (isSignalingConnected()) "up" else "down"} network=${networkType()}")
+        when (step) {
+            CallConnector.Step.ACCEPT -> sendAccept()
+            CallConnector.Step.RECONNECT -> reconnectSignaling()
+            CallConnector.Step.OFFER -> restartIce()
+        }
+    }
+
+    /** [CallSignalingManager.acceptCall]이 보낸 수락이 사라졌을 때 다시 보낸다. 서버는 거듭 받아도 한 번만 처리한다. */
+    private fun sendAccept() {
+        sendSignaling(JSONObject().apply {
+            put("type", "accept")
+            put("roomId", WEBRTC_ROOM_ID)
+            put("callId", currentCallId ?: return)
+        }.toString(), keep = false)
+    }
+
+    /** 발신자: 상대가 전화를 받은 것을 알았을 때. */
+    private fun onAnswered() {
+        if (useListeningSocketForSignaling || hasEverConnected) return
+        answered = true
+        connector.start(isCallee = false)
+    }
+
     private fun reconnectSignaling() {
         if (useListeningSocketForSignaling) {
             signalingManager?.reconnectNow()
@@ -822,6 +855,8 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     /** 통화 중 시그널링이 다시 연결됐을 때. 서버에 통화를 다시 알리고 못 보낸 메시지를 보낸다. */
     private fun rejoinCall() {
         val callId = currentCallId ?: return
+        // 서버가 수락을 받지 못했으면 join을 무시하므로 수락부터 보낸다.
+        if (useListeningSocketForSignaling && connector.active) sendAccept()
         rejoining = true
         sendSignaling(JSONObject().apply {
             put("type", "join")
@@ -831,13 +866,18 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
             put("rejoin", true)
         }.toString(), keep = false)
         repeat(unsentSignals.size) { sendSignaling(unsentSignals.removeFirst()) }
-        if (recovery.active.value) restartIce()
+        if (recovery.active.value || connector.active) restartIce()
     }
 
     /** 상대방이 끊거나 연결을 잇지 못해 끝날 때. [reason]은 종료 기록에 남는다. */
     private fun endByConnection(reason: String) {
         if (endReason == null) endReason = reason
+        updateEndNotice()
         onRemoteDisconnected?.invoke()
+    }
+
+    private fun updateEndNotice() {
+        endNotice = connectFailureNotice(endReason, useListeningSocketForSignaling, answered, hasEverConnected)
     }
 
     private fun networkType(): String {
@@ -853,6 +893,9 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     private fun resetCallState() {
         callSession++
         recovery.reset()
+        connector.stop()
+        answered = false
+        callSocketOpened = false
         stopNetworkWatch()
         callSocketRetryJob?.cancel()
         callSocketRetryJob = null
@@ -899,6 +942,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         offerSent = false
         pendingIceCandidates.clear()
         resetCallState()
+        endNotice = null
         signalingManager?.onListeningConnected = { if (useListeningSocketForSignaling) rejoinCall() }
         log("Setting up as callee (using listening socket)... callId=$callId")
         
@@ -911,6 +955,8 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         
         _connectionState.value = WebRtcConnectionState.CONNECTED
         setupPeerConnection()
+        answered = true
+        connector.start(isCallee = true)
         log("PeerConnection ready, waiting for offer...")
     }
 
@@ -922,6 +968,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         offerSent = false
         pendingIceCandidates.clear()
         resetCallState()
+        endNotice = null
         updateCallId(callId)
         log("WS connecting ($role)...")
 
@@ -938,7 +985,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         ApiClient.iceServers.refreshIfNeeded()
 
         val session = callSession
-        webSocket = ApiClient.signaling.newWebSocket(request, CallSocketListener(session) { socket ->
+        webSocket = ApiClient.callSignaling.newWebSocket(request, CallSocketListener(session) { socket ->
             _connectionState.value = WebRtcConnectionState.CONNECTED
             setupPeerConnection()
             // join + call/accept 순서로 전송 (서버가 callId로 매칭)
@@ -969,17 +1016,21 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         callSocketConnected = false
         val old = webSocket
         val request = Request.Builder().url(NetworkUrlUtil.SIGNALING_URL).build()
-        webSocket = ApiClient.signaling.newWebSocket(request, CallSocketListener(callSession) { rejoinCall() })
+        webSocket = ApiClient.callSignaling.newWebSocket(request, CallSocketListener(callSession) { rejoinCall() })
         old?.cancel()
     }
 
-    /** 통화 중이면 다시 연결하고, 연결되기 전이면 통화를 끝낸다. */
+    /** 한 번이라도 연결됐던 소켓이면 다시 연결하고, 처음부터 연결하지 못했으면 통화를 끝낸다. */
     private fun onCallSocketLost(reason: String) {
         callSocketConnected = false
         if (!hasEverConnected) {
-            _connectionState.value = WebRtcConnectionState.DISCONNECTED
-            endByConnection("signaling_$reason")
-            return
+            if (!callSocketOpened) {
+                _connectionState.value = WebRtcConnectionState.DISCONNECTED
+                endByConnection("signaling_$reason")
+                return
+            }
+            // 끊긴 사이 상대가 받았을 수 있으므로 다시 연결해 확인한다. 계속 안 되면 시간 제한으로 끝난다.
+            connector.start(isCallee = false)
         }
         val delayMs = (1_000L shl callSocketRetries.coerceAtMost(4)).coerceAtMost(15_000L)
         callSocketRetries++
@@ -1001,6 +1052,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         override fun onOpen(webSocket: WebSocket, response: Response) = ifCurrent(webSocket) {
             log("WS connected")
             callSocketConnected = true
+            callSocketOpened = true
             callSocketRetries = 0
             onConnected(webSocket)
         }
@@ -1127,6 +1179,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                     // 끊겼다가 다시 이어진 경우에는 말하던 TTS를 지우지 않는다.
                     if (hasEverConnected) return@inSession
                     hasEverConnected = true
+                    connector.stop()
                     connectedAtMs = SystemClock.elapsedRealtime()
                     CustomAudioDeviceModule.clearTtsQueue()
                     log("TTS queue cleared at call start")
@@ -1151,12 +1204,21 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
             val callIdInfo = if (type == "offer" || type == "answer" || type == "ice") " callId=${msg.optString("callId", "-")}" else ""
             log("WS <- $type$callIdInfo")
             signalingHeard = true
+            connector.onSignal(isOffer = type == "offer")
+            // 발신 소켓이 참여하기 전에 상대가 받았으면 callee_joined 대신 joined의 peers로 안다.
+            val answeredBeforeJoin = type == "joined" && msg.optInt("peers", 0) > 0
+            if (type == "callee_joined" || type == "answer" || answeredBeforeJoin) onAnswered()
 
             when (type) {
                 "rejoined" -> {
                     rejoining = false
-                    // 상대방이 통화에서 빠졌으면 서버가 새 통화로 보고 0을 준다.
-                    if (msg.optInt("peers", 1) == 0) endByConnection("signaling_call_gone")
+                    when {
+                        msg.optInt("peers", 1) > 0 -> onAnswered()
+                        // 아직 벨이 울리는 중이면 받을 때까지 기다린다.
+                        !answered && !hasEverConnected -> connector.stop()
+                        // 상대방이 통화에서 빠졌으면 서버가 새 통화로 보고 0을 준다.
+                        else -> endByConnection("signaling_call_gone")
+                    }
                 }
                 "callee_joined", "joined" -> {
                     val cid = msg.optString("callId", "")
@@ -1269,6 +1331,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                     }
                     log("Remote hangup received (callId=$hangupCallId)")
                     if (endReason == null) endReason = "remote_hangup"
+                    updateEndNotice()
                     // 원격에서 hangup을 받으면 로컬 연결 정리 (신호 전송은 하지 않음)
                     scope.launch { onRemoteDisconnected?.invoke() }
                     hangup(sendSignal = false)
@@ -1281,6 +1344,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                     }
                     log("Remote peer_left received (callId=$peerLeftCallId)")
                     if (endReason == null) endReason = "remote_left"
+                    updateEndNotice()
                     scope.launch { onRemoteDisconnected?.invoke() }
                     hangup(sendSignal = false)
                 }
@@ -1403,6 +1467,8 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                 // 신호 누락을 막기 위해 listening/join 소켓 모두로 전송 시도
                 signalingManager?.sendSignalingMessage(json.toString())
                 webSocket?.send(json.toString())
+                // 서버가 수락을 받지 못했으면 수신자의 hangup을 무시하므로, 거절로도 알려 발신자의 벨을 멈춘다.
+                if (useListeningSocketForSignaling && !hasEverConnected) signalingManager?.sendReject(effectiveCallId)
                 hangupSent = true
                 log("WS -> hangup sent")
                 // 웹소켓 닫기를 지연시켜 서버로 메시지가 전달될 시간을 확보

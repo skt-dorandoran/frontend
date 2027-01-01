@@ -21,6 +21,7 @@ class Peer:
         self.pc = None
         self.call_id = None
         self.accepted = 0
+        self.answered = False
 
     async def app(self):
         app = web.Application()
@@ -57,6 +58,10 @@ class Peer:
         elif data.get("callId") != self.call_id:
             return
         elif kind == "accept":
+            # 앱은 연결될 때까지 수락을 거듭 보낸다. 실제 서버처럼 한 번만 처리한다.
+            if self.answered:
+                return
+            self.answered = True
             self.accepted += 1
             await self.offer()
         elif kind == "answer" and self.pc:
@@ -73,6 +78,7 @@ class Peer:
 
     async def ring(self):
         self.call_id = str(uuid.uuid4())
+        self.answered = False
         self.connected.clear()
         await self.send(type="incoming", callerNumber="01000000000")
 

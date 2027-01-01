@@ -27,7 +27,7 @@ results, failures = {}, []
 
 
 def adb(*args, check=False):
-    r = subprocess.run(["adb", *args], capture_output=True, text=True, timeout=180)
+    r = subprocess.run(["adb", *args], capture_output=True, text=True, errors="replace", timeout=180)
     if check and r.returncode:
         raise RuntimeError(f"adb {' '.join(args)}: {r.stdout}{r.stderr}")
     return r.stdout.strip()
