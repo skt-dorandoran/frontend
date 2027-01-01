@@ -306,9 +306,11 @@ class AuthTest {
     @Test
     fun captionNotice_isClearedWhenCaptionsRecover() {
         val auth = registered()
-        auth.report(AiNotice.CAPTION_UNAVAILABLE)
-        auth.onCaptionsRecovered()
-        assertNull(auth.notice.value)
+        for (notice in listOf(AiNotice.CAPTION_UNAVAILABLE, AiNotice.CAPTION_SKIPPED)) {
+            auth.report(notice)
+            auth.onCaptionsRecovered()
+            assertNull(auth.notice.value)
+        }
 
         // 다른 안내는 자막이 돌아와도 그대로 둔다.
         auth.report(AiNotice.AI_UNAVAILABLE)

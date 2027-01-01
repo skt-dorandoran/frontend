@@ -28,6 +28,7 @@ enum class AiNotice(val message: String, val blocksCaptions: Boolean) {
         true
     ),
     CAPTION_UNAVAILABLE("지금은 이 기기에서 자막을 쓸 수 없어요. 통화는 계속됩니다.", true),
+    CAPTION_SKIPPED("자막이 밀려 일부가 빠졌어요. 통화는 계속됩니다.", true),
     RATE_LIMITED("AI 기능을 너무 많이 사용했어요. 잠시 후 다시 시도해 주세요.", false),
 
     /** 서버가 쓰는 외부 AI의 사용량이 떨어짐. 보정과 추천 답변에만 해당한다. */
@@ -119,7 +120,7 @@ class AuthRepository(
 
     /** 자막을 다시 쓸 수 있으면 안내를 지운다. */
     fun onCaptionsRecovered() = synchronized(stateLock) {
-        if (callNotice == AiNotice.CAPTION_UNAVAILABLE) setCallNotice(null)
+        if (callNotice == AiNotice.CAPTION_UNAVAILABLE || callNotice == AiNotice.CAPTION_SKIPPED) setCallNotice(null)
     }
 
     fun clearRateLimit() = synchronized(stateLock) {

@@ -2,11 +2,11 @@ package org.duckdns.dorandoran.callaiassistant.stt
 
 /**
  * 인식을 기다리는 음성. 통화 오디오 스레드는 넣기만 하고 기다리지 않는다.
- * [limit]을 넘으면 오래된 음성을 버리고 다시 시작한다. 늦은 자막을 계속 보이는 것보다 지금 하는 말을 보이는 편이 낫다.
+ * [limit]을 넘으면 오래된 음성을 버리고 다시 시작한다. 버린 것은 화면에 알린다.
  */
 internal class AudioBacklog(private val limit: Int) {
     private val chunks = ArrayDeque<FloatArray>()
-    private var dropped = false
+    private var dropped = 0
 
     @get:Synchronized
     var size = 0
@@ -15,9 +15,9 @@ internal class AudioBacklog(private val limit: Int) {
     @Synchronized
     fun add(pcm: FloatArray) {
         if (size + pcm.size > limit) {
+            dropped += size
             chunks.clear()
             size = 0
-            dropped = true
         }
         chunks.addLast(pcm)
         size += pcm.size
@@ -44,7 +44,7 @@ internal class AudioBacklog(private val limit: Int) {
         return out
     }
 
-    /** 마지막으로 부른 뒤 음성을 버렸으면 true. */
+    /** 마지막으로 부른 뒤 버린 표본 수. */
     @Synchronized
-    fun consumeDropped(): Boolean = dropped.also { dropped = false }
+    fun consumeDropped(): Int = dropped.also { dropped = 0 }
 }

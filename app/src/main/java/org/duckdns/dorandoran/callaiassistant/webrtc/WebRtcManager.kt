@@ -148,7 +148,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         remoteSttAgcGain = 1f
         remoteSttStartJob = scope.launch(Dispatchers.Default) {
             val comprehension = ComprehensionDetector()
-            val captions = LiveCaptions.start(context, "remote", object : CaptionListener() {
+            val captions = LiveCaptions.start(context, LiveCaptions.Speaker.REMOTE, object : CaptionListener() {
                 override fun onInterim(payload: RealtimeSttPayload) = viewModel.updateRemoteSttMessage(payload, isFinal = false)
 
                 override fun onFinal(payload: RealtimeSttPayload) {
@@ -193,7 +193,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         localSttHpPrevOut = 0f
         localSttAgcGain = 1f
         localSttStartJob = scope.launch(Dispatchers.Default) {
-            val captions = LiveCaptions.start(context, "local", object : CaptionListener() {
+            val captions = LiveCaptions.start(context, LiveCaptions.Speaker.LOCAL, object : CaptionListener() {
                 override fun onInterim(payload: RealtimeSttPayload) = viewModel.updateMySttMessage(payload, isFinal = false)
 
                 override fun onFinal(payload: RealtimeSttPayload) = viewModel.updateMySttMessage(payload, isFinal = true)
@@ -337,8 +337,11 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     }
 
     private abstract class CaptionListener : LiveCaptions.Listener {
-        override fun onAvailabilityChanged(available: Boolean) =
-            if (available) ApiClient.auth.onCaptionsRecovered() else ApiClient.auth.report(AiNotice.CAPTION_UNAVAILABLE)
+        override fun onStateChanged(state: LiveCaptions.State) = when (state) {
+            LiveCaptions.State.WORKING -> ApiClient.auth.onCaptionsRecovered()
+            LiveCaptions.State.SKIPPED -> ApiClient.auth.report(AiNotice.CAPTION_SKIPPED)
+            LiveCaptions.State.UNAVAILABLE -> ApiClient.auth.report(AiNotice.CAPTION_UNAVAILABLE)
+        }
     }
 
     private fun onComprehensionFailed(

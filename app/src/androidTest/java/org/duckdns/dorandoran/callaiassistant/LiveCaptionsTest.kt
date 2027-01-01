@@ -21,7 +21,7 @@ class LiveCaptionsTest {
 
     private class Recorder : LiveCaptions.Listener {
         val finals = CopyOnWriteArrayList<String>()
-        val availability = CopyOnWriteArrayList<Boolean>()
+        val states = CopyOnWriteArrayList<LiveCaptions.State>()
         val interim = CountDownLatch(1)
         val final = CountDownLatch(1)
         val silence = CountDownLatch(1)
@@ -32,8 +32,8 @@ class LiveCaptionsTest {
             final.countDown()
         }
         override fun onSilence(durationSec: Double) = silence.countDown()
-        override fun onAvailabilityChanged(available: Boolean) {
-            availability += available
+        override fun onStateChanged(state: LiveCaptions.State) {
+            states += state
         }
     }
 
@@ -50,8 +50,8 @@ class LiveCaptionsTest {
             val mine = Recorder()
             val theirs = Recorder()
             val streams = listOf(
-                LiveCaptions.start(instrumentation.targetContext, "local", mine) to speech("1.wav") + FloatArray(32_000),
-                LiveCaptions.start(instrumentation.targetContext, "remote", theirs) to speech("3.wav") + FloatArray(32_000)
+                LiveCaptions.start(instrumentation.targetContext, LiveCaptions.Speaker.LOCAL, mine) to speech("1.wav") + FloatArray(32_000),
+                LiveCaptions.start(instrumentation.targetContext, LiveCaptions.Speaker.REMOTE, theirs) to speech("3.wav") + FloatArray(32_000)
             )
             val frame = LiveCaptions.SAMPLE_RATE / 100
             for (at in 0 until streams.maxOf { it.second.size } step frame) {
@@ -66,9 +66,9 @@ class LiveCaptionsTest {
                 assertTrue(recorder.silence.await(60, TimeUnit.SECONDS))
             }
             streams.forEach { it.first.stop() }
-            assertTrue("${mine.finals}", mine.finals.joinToString(" ").contains("지하철"))
-            assertTrue("${theirs.finals}", theirs.finals.joinToString(" ").contains("주민등록증"))
-            assertEquals(emptyList<Boolean>(), mine.availability + theirs.availability)
+            assertTrue("${mine.finals}", mine.finals.joinToString(" ").contains("피라미드"))
+            assertTrue("${theirs.finals}", theirs.finals.joinToString(" ").contains("자동차"))
+            assertEquals(emptyList<LiveCaptions.State>(), mine.states + theirs.states)
         }
     }
 }

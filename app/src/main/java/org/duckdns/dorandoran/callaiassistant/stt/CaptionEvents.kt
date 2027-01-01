@@ -37,6 +37,6 @@ internal class CaptionEvents {
             .removeSuffix("...").trim()
         if (text.none { it.isLetterOrDigit() }) return null
         val start = sentenceStart ?: words.first().getDouble("start").also { sentenceStart = it }
-        return RealtimeSttPayload(text, start, speechFinal)
+        return RealtimeSttPayload(text, start, speechFinal, words.last().getDouble("end"))
     }
 }

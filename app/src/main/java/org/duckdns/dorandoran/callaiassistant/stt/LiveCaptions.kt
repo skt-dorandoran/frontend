@@ -6,15 +6,14 @@ import android.os.Debug
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
-import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 /**
- * 통화 자막을 기기 안에서 만든다. 음성은 기기 밖으로 나가지 않고 파일로도 남기지 않는다.
+ * 통화 자막을 기기 안에서 만든다. 음성은 기기 밖으로 나가지 않고 파일로도 남기지 않는다. 로그에는 자막 글을 쓰지 않는다.
  *
- * 모델은 한 번만 올려 내 말과 상대방 말이 나눠 쓰고, 스레드 하나에서 번갈아 처리한다.
- * 모델을 올리지 못하거나 인식이 밀려도 통화에는 영향을 주지 않고, 자막을 쓸 수 없다고 알리기만 한다.
+ * 모델은 한 번만 올려 내 말과 상대방 말이 나눠 쓴다. 스레드 하나에서 처리하고, 함께 밀리면 상대방 말을 먼저 받아쓴다.
+ * 모델을 올리지 못하거나 인식이 밀려도 통화에는 영향을 주지 않고 [Listener.onStateChanged]로 알리기만 한다.
  */
 object LiveCaptions {
     interface Listener {
@@ -24,21 +23,26 @@ object LiveCaptions {
         /** [SILENCE_MS] 동안 말이 없을 때 한 번. */
         fun onSilence(durationSec: Double)
 
-        /** 어느 한쪽이라도 자막을 쓸 수 없게 되거나(false) 양쪽 모두 다시 쓸 수 있을 때(true). */
-        fun onAvailabilityChanged(available: Boolean)
+        /** 양쪽 자막 가운데 더 나쁜 쪽의 상태가 바뀔 때. */
+        fun onStateChanged(state: State)
     }
+
+    enum class State { WORKING, SKIPPED, UNAVAILABLE }
+
+    /** 앞에 적은 쪽을 먼저 받아쓴다. 자막이 꼭 필요한 것은 상대방의 말이다. */
+    enum class Speaker(internal val maxBacklog: Int) { REMOTE(SAMPLE_RATE * 15), LOCAL(SAMPLE_RATE * 10) }
 
     private const val TAG = "LiveCaptions"
     private const val MODEL = "captions/ko.tzf"
     private const val VAD = "captions/silero_vad.onnx"
     const val SAMPLE_RATE = 16000
     private const val SILENCE_MS = 3_000L
-    private const val POLL_MS = 100L
+    private const val POLL_MS = 50L
+    private const val MIN_STEP = SAMPLE_RATE / 10
     private const val STEP_SAMPLES = SAMPLE_RATE / 5
-    private const val MAX_BACKLOG = SAMPLE_RATE * 10
     private const val CAUGHT_UP = SAMPLE_RATE
 
-    /** 밀려서 음성을 버린 뒤 이만큼 다시 밀리지 않아야 자막을 쓸 수 있다고 본다. */
+    /** 음성을 버린 뒤 이만큼 다시 버리지 않아야 자막이 제대로 나온다고 본다. */
     private const val RECOVERY_MS = 15_000L
     private const val MIN_FREE_BYTES = 250L shl 20
     private const val STATS_MS = 60_000L
@@ -51,37 +55,52 @@ object LiveCaptions {
             Process.setThreadPriority(THREAD_PRIORITY)
             task.run()
         }, "live-captions")
-    }.apply { removeOnCancelPolicy = true }
+    }
 
     // 아래는 worker에서만 읽고 쓴다.
-    private val open = mutableSetOf<Stream>()
-    private val blocked = mutableSetOf<Stream>()
+    private val open = mutableListOf<Stream>()
+    private val troubled = mutableMapOf<Stream, State>()
     private var models = 0L
+    private var pumping = false
 
     /** 자막 한 줄기를 시작한다. 바로 돌아오고, 모델은 뒤에서 올린다. [Listener]는 자막 스레드에서 부른다. */
-    fun start(context: Context, label: String, listener: Listener): Stream {
-        val stream = Stream(label, listener)
+    fun start(context: Context, speaker: Speaker, listener: Listener): Stream {
+        val stream = Stream(speaker, listener)
         val app = context.applicationContext
         worker.execute { stream.open(app) }
         return stream
     }
 
-    class Stream internal constructor(private val label: String, private val listener: Listener) {
-        private val backlog = AudioBacklog(MAX_BACKLOG)
+    /** 가장 급한 음성을 한 토막 처리하고 다시 줄을 선다. 그 사이에 [Stream.stop] 같은 다른 일이 끼어들 수 있다. */
+    private fun pump() {
+        open.toList().forEach { it.guarded(it::tick) }
+        val next = open.filter { it.ready }.minByOrNull { it.speaker }
+        next?.let { it.guarded(it::step) }
+        pumping = open.isNotEmpty()
+        if (pumping) worker.schedule(::pump, if (next == null) POLL_MS else 0L, TimeUnit.MILLISECONDS)
+    }
+
+    class Stream internal constructor(internal val speaker: Speaker, private val listener: Listener) {
+        private val label = speaker.name.lowercase()
+        private val backlog = AudioBacklog(speaker.maxBacklog)
 
         @Volatile
         private var closed = false
         private var session = 0L
         private var captions = CaptionEvents()
-        private var sessionStartSec = 0.0
-        private var droppedAtMs: Long? = null
+        private var sessionStartSec = -TinyAsr.LEAD_SEC
+        private var skippedAtMs: Long? = null
         private var silence: SilenceDetector? = null
-        private var polling: ScheduledFuture<*>? = null
         private var nextSilenceCheckMs = 0L
+        private var sentenceOpen = false
+
         private var statsAtMs = 0L
         private var audioSamples = 0L
         private var busyMs = 0L
         private var maxBacklog = 0
+        private var skippedSamples = 0L
+
+        internal val ready get() = backlog.size >= MIN_STEP
 
         /** 16kHz 한 채널 음성을 넣는다. 통화 오디오 스레드에서 불러도 기다리지 않는다. */
         fun push(pcm: FloatArray) {
@@ -92,120 +111,133 @@ object LiveCaptions {
             closed = true
             worker.execute {
                 close()
-                blocked -= this
+                troubled -= this
             }
         }
 
-        internal fun open(context: Context) {
-            if (closed) return
-            try {
-                session = TinyAsr.openSession(load(context))
-            } catch (e: Throwable) {
-                Log.w(TAG, "[$label] unavailable: ${e.javaClass.simpleName} ${e.message}")
-                fail()
-                return
-            }
+        internal fun open(context: Context) = guarded {
+            session = TinyAsr.openSession(load(context))
             open += this
             val now = SystemClock.elapsedRealtime()
             silence = SilenceDetector(SILENCE_MS, now)
             nextSilenceCheckMs = now + 1_000
             statsAtMs = now
-            polling = worker.scheduleWithFixedDelay(::poll, POLL_MS, POLL_MS, TimeUnit.MILLISECONDS)
+            if (!pumping) {
+                pumping = true
+                worker.execute(::pump)
+            }
         }
 
-        private fun poll() {
+        /** 실패하면 이 통화에서는 더 시도하지 않는다. */
+        internal fun guarded(block: () -> Unit) {
             if (closed) return
             try {
-                step()
+                block()
             } catch (e: Throwable) {
-                Log.w(TAG, "[$label] stopped: ${e.javaClass.simpleName}")
-                fail()
+                Log.w(TAG, "[$label] stopped: ${e.javaClass.simpleName} ${e.message}")
+                setState(State.UNAVAILABLE)
+                closed = true
+                close()
             }
         }
 
-        /** 이 통화에서는 더 시도하지 않는다. */
-        private fun fail() {
-            setBlocked(true)
-            closed = true
-            close()
-        }
-
-        private fun step() {
+        /** 처리할 음성이 없어도 하는 일. */
+        internal fun tick() {
+            val now = SystemClock.elapsedRealtime()
             maxBacklog = maxOf(maxBacklog, backlog.size)
-            if (backlog.consumeDropped()) {
-                Log.w(TAG, "[$label] falling behind")
-                setBlocked(true)
-                droppedAtMs = SystemClock.elapsedRealtime()
-                silence?.onText(SystemClock.elapsedRealtime())
-                // 사이가 빠진 음성을 이어 붙이면 엉뚱한 말이 되므로 새로 시작한다.
-                TinyAsr.closeSession(session)
-                session = 0L
-                session = TinyAsr.openSession(models)
-                captions = CaptionEvents()
-                sessionStartSec = audioSamples.toDouble() / SAMPLE_RATE
+            val dropped = backlog.consumeDropped()
+            if (dropped > 0) restart(dropped, now)
+            if (skippedAtMs?.let { now - it >= RECOVERY_MS } == true && backlog.size < CAUGHT_UP) {
+                skippedAtMs = null
+                setState(State.WORKING)
             }
-            val pcm = backlog.take(STEP_SAMPLES.coerceAtLeast(backlog.size / 2))
-            if (pcm.isNotEmpty()) {
-                val started = SystemClock.elapsedRealtime()
-                val events = TinyAsr.push(session, pcm, pcm.size)
-                busyMs += SystemClock.elapsedRealtime() - started
-                audioSamples += pcm.size
-                if (events != null && !closed) {
-                    captions.dispatch(String(events, Charsets.UTF_8), { heard(it, false) }, { heard(it, true) })
+            // 아직 인식하지 못한 음성이 있으면 말이 없는 것인지 알 수 없다.
+            if (now >= nextSilenceCheckMs && backlog.size <= CAUGHT_UP) {
+                nextSilenceCheckMs = now + 1_000
+                silence?.check(now)?.let {
+                    Log.d(TAG, "[$label] silence: sec=$it")
+                    listener.onSilence(it)
                 }
             }
-            if (droppedAtMs?.let { SystemClock.elapsedRealtime() - it >= RECOVERY_MS } == true && backlog.size < CAUGHT_UP) {
-                droppedAtMs = null
-                setBlocked(false)
-            }
-            checkSilence()
-            logStats()
+            if (now - statsAtMs >= STATS_MS) logStats(now)
+        }
+
+        internal fun step() {
+            // 밀렸을 때는 크게 떼어 한꺼번에 따라잡는다.
+            val pcm = backlog.take(STEP_SAMPLES.coerceAtLeast(backlog.size / 2))
+            val started = SystemClock.elapsedRealtime()
+            val events = TinyAsr.push(session, pcm, pcm.size)
+            busyMs += SystemClock.elapsedRealtime() - started
+            audioSamples += pcm.size
+            dispatch(events)
+        }
+
+        /** 사이가 빠진 음성을 이어 붙이면 엉뚱한 말이 되므로, 들은 데까지 확정하고 새로 시작한다. */
+        private fun restart(dropped: Int, now: Long) {
+            Log.w(TAG, "[$label] skipped: sec=${dropped.toDouble() / SAMPLE_RATE}")
+            skippedSamples += dropped
+            skippedAtMs = now
+            setState(State.SKIPPED)
+            dispatch(TinyAsr.finish(session))
+            silence?.onText(now)
+            audioSamples += dropped
+            TinyAsr.closeSession(session)
+            session = 0L
+            session = TinyAsr.openSession(models)
+            captions = CaptionEvents()
+            sentenceOpen = false
+            sessionStartSec = audioSamples.toDouble() / SAMPLE_RATE - TinyAsr.LEAD_SEC
+        }
+
+        private fun dispatch(events: ByteArray?) {
+            if (events == null || closed) return
+            captions.dispatch(String(events, Charsets.UTF_8), { heard(it, false) }, { heard(it, true) })
         }
 
         private fun heard(payload: RealtimeSttPayload, final: Boolean) {
             silence?.onText(SystemClock.elapsedRealtime())
-            val shifted = payload.copy(start = payload.start?.plus(sessionStartSec))
+            val shifted = payload.copy(
+                start = payload.start?.plus(sessionStartSec),
+                end = payload.end?.plus(sessionStartSec)
+            )
+            if (final || !sentenceOpen) {
+                // 마지막 낱말을 말한 뒤 글이 나올 때까지 걸린 시간. 아직 처리하지 못한 음성도 그만큼 늦은 것이다.
+                val now = (audioSamples + backlog.size).toDouble() / SAMPLE_RATE
+                val delayMs = shifted.end?.let { ((now - it) * 1000).toLong() }
+                Log.d(TAG, "[$label] ${if (final) "sentence" else "first"}: startSec=${shifted.start} delayMs=$delayMs backlogMs=${ms(backlog.size)}")
+            }
+            sentenceOpen = !final
             if (final) listener.onFinal(shifted) else listener.onInterim(shifted)
         }
 
-        private fun checkSilence() {
-            val now = SystemClock.elapsedRealtime()
-            // 아직 인식하지 못한 음성이 있으면 말이 없는 것인지 알 수 없다.
-            if (now < nextSilenceCheckMs || backlog.size > CAUGHT_UP) return
-            nextSilenceCheckMs = now + 1_000
-            silence?.check(now)?.let(listener::onSilence)
-        }
-
-        /** 속도와 메모리 확인용. 자막 글은 남기지 않는다. */
-        private fun logStats() {
-            val now = SystemClock.elapsedRealtime()
-            if (now - statsAtMs < STATS_MS) return
+        private fun logStats(now: Long) {
             Log.i(
                 TAG,
-                "[$label] audioSec=${audioSamples / SAMPLE_RATE} busyMs=$busyMs maxBacklogMs=${maxBacklog * 1000L / SAMPLE_RATE} " +
-                    "nativeHeapMb=${Debug.getNativeHeapAllocatedSize() shr 20}"
+                "[$label] audioSec=${audioSamples / SAMPLE_RATE} busyMs=$busyMs maxBacklogMs=${ms(maxBacklog)} " +
+                    "skippedSec=${skippedSamples / SAMPLE_RATE} pssMb=${Debug.getPss() shr 10}"
             )
             statsAtMs = now
             busyMs = 0
             maxBacklog = 0
         }
 
-        private fun setBlocked(value: Boolean) {
-            if (closed) return
-            val before = blocked.isEmpty()
-            if (value) blocked += this else blocked -= this
-            if (before != blocked.isEmpty()) listener.onAvailabilityChanged(blocked.isEmpty())
+        private fun ms(samples: Int) = samples * 1000L / SAMPLE_RATE
+
+        private fun setState(state: State) {
+            val before = worst()
+            if (state == State.WORKING) troubled -= this else troubled[this] = state
+            if (worst() != before) listener.onStateChanged(worst())
         }
 
         private fun close() {
-            polling?.cancel(false)
-            polling = null
             if (session != 0L) TinyAsr.closeSession(session)
             session = 0L
             open -= this
             releaseIfUnused()
         }
     }
+
+    private fun worst() = troubled.values.maxOrNull() ?: State.WORKING
 
     private fun load(context: Context): Long {
         if (models != 0L) return models
@@ -215,7 +247,7 @@ object LiveCaptions {
         check(!memory.lowMemory && memory.availMem - memory.threshold >= MIN_FREE_BYTES) { "not enough memory" }
         val started = SystemClock.elapsedRealtime()
         models = TinyAsr.load(context.assets, MODEL, VAD)
-        Log.i(TAG, "loaded: ms=${SystemClock.elapsedRealtime() - started} nativeHeapMb=${Debug.getNativeHeapAllocatedSize() shr 20}")
+        Log.i(TAG, "loaded: ms=${SystemClock.elapsedRealtime() - started} pssMb=${Debug.getPss() shr 10}")
         return models
     }
 

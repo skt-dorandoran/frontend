@@ -9,7 +9,6 @@ import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel
 import org.json.JSONArray
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -29,8 +28,8 @@ class CaptionsTest {
                 {"type":"eou","at":2.1,"p":0.9},
                 {"type":"partial","open":[{"text":"내일","start":3.0,"end":3.2}],"tail":[{"text":"세","start":3.3,"end":3.4},{"text":"시에...","start":3.4,"end":3.5}]}]"""
         )
-        assertEquals(listOf(RealtimeSttPayload("뭐라고요?", 1.5, speechFinal = true)), final)
-        assertEquals(listOf(RealtimeSttPayload("내일 세 시에", 3.0)), interim)
+        assertEquals(listOf(RealtimeSttPayload("뭐라고요?", 1.5, speechFinal = true, end = 2.0)), final)
+        assertEquals(listOf(RealtimeSttPayload("내일 세 시에", 3.0, end = 3.5)), interim)
     }
 
     @Test
@@ -63,6 +62,18 @@ class CaptionsTest {
             )
         }
         assertEquals(listOf("안녕하세요.", "내일 갈게요."), viewModel.messages.value.map { it.text })
+    }
+
+    @Test
+    fun speakingTogether_doesNotRepeatSentence() {
+        val viewModel = CallViewModel()
+        viewModel.updateMySttMessage(RealtimeSttPayload("저는", 1.0), isFinal = false)
+        viewModel.updateRemoteSttMessage(RealtimeSttPayload("잠깐", 1.1), isFinal = false)
+        viewModel.updateMySttMessage(RealtimeSttPayload("저는 괜찮아요", 1.0), isFinal = false)
+        viewModel.updateRemoteSttMessage(RealtimeSttPayload("잠깐만요.", 1.1, speechFinal = true), isFinal = true)
+        viewModel.updateMySttMessage(RealtimeSttPayload("저는 괜찮아요.", 1.0, speechFinal = true), isFinal = true)
+        viewModel.updateMySttMessage(RealtimeSttPayload("가요.", 3.0, speechFinal = true), isFinal = true)
+        assertEquals(listOf("저는 괜찮아요.", "잠깐만요.", "가요."), viewModel.messages.value.map { it.text })
     }
 
     /** 기대 값은 backend의 `services/crisis_service.py`를 같은 입력으로 실행해 얻었다. */
@@ -103,11 +114,11 @@ class CaptionsTest {
         assertArrayEquals(floatArrayOf(1f, 2f), backlog.take(3), 0f)
         assertArrayEquals(floatArrayOf(3f, 4f), backlog.take(3), 0f)
         assertEquals(0, backlog.take(3).size)
-        assertFalse(backlog.consumeDropped())
+        assertEquals(0, backlog.consumeDropped())
 
         repeat(4) { backlog.add(floatArrayOf(it.toFloat(), it.toFloat())) }
-        assertTrue(backlog.consumeDropped())
-        assertFalse(backlog.consumeDropped())
+        assertEquals(6, backlog.consumeDropped())
+        assertEquals(0, backlog.consumeDropped())
         assertArrayEquals(floatArrayOf(3f, 3f), backlog.take(10), 0f)
     }
 }

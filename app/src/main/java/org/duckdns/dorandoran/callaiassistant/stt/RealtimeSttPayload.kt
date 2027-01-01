@@ -5,5 +5,7 @@ data class RealtimeSttPayload(
     val text: String,
     val start: Double? = null,
     /** 말이 끝났으면 true. 다음 말은 새 말풍선에 쓴다. */
-    val speechFinal: Boolean = false
+    val speechFinal: Boolean = false,
+    /** 마지막 낱말이 끝난 시각(초). */
+    val end: Double? = null
 )
