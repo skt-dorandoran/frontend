@@ -78,7 +78,7 @@ AI 보정에서 말한 음성은 앱에 든 [받아쓰기 모델](#기기-안-�
 | `app/src/main/java/.../voiceclone` | 목소리 녹음과 등록, 한국어 발음 변환, 등록한 목소리로 합성 |
 | `app/src/main/java/.../ui` | Compose 화면과 ViewModel |
 | `app/src/main/cpp` | 네이티브 오디오 믹서 (JNI). 지금은 `webrtc/TtsMicMixer.kt`가 믹싱하므로 앱에서 불러오지 않음 |
-| `app/src/main/assets` | 음성 인식, 음성 합성 모델 (AI 보정용 Whisper와 음성 클론 모델은 빌드할 때 넣음) |
+| `app/src/main/assets` | 음성 인식, 음성 합성 모델 (AI 보정용 Whisper와 음성 클론 모델은 빌드할 때 받음) |
 | `app/libs` | sherpa-onnx AAR, 이전에 쓰던 커스텀 WebRTC AAR |
 | `webrtc-build` | 커스텀 WebRTC 빌드에 쓴 도구와 결과물 |
 
@@ -180,32 +180,35 @@ AI 보정에서 쓰는 모델로, 청각장애로 발음이 불분명해진 말�
 
 ### 음성 클론 모델
 
-녹음한 문장 3개에서 음색 값을 뽑아 저장하고, 통화 중에는 기본 음성으로 글을 읽은 뒤 음색만 바꿉니다. 모두 휴대폰 안에서 하며 녹음과 음색 값을 서버로 보내지 않습니다. 녹음은 등록 화면을 닫을 때 지우고, 음색 값은 백업하지 않는 앱 전용 폴더에 둡니다. 설정에서 삭제하면 음색 값도 지웁니다.
+녹음한 문장 3개에서 음색 값을 뽑아 저장하고, 통화 중에는 기본 음성으로 글을 읽으면서 음색만 바꿉니다. 모두 휴대폰 안에서 하며 녹음과 음색 값을 서버로 보내지 않습니다. 녹음은 등록 화면을 닫을 때 지우고, 음색 값은 백업하지 않는 앱 전용 폴더에 둡니다. 설정에서 삭제하면 음색 값도 지웁니다.
 
 | 단계 | 모델 | 파일 |
 | --- | --- | --- |
-| 글 읽기 | [MeloTTS 한국어](https://huggingface.co/myshell-ai/MeloTTS-Korean) (BERT 입력 제외) | `base.onnx` 86MB |
+| 글 읽기 | [MeloTTS 한국어](https://huggingface.co/myshell-ai/MeloTTS-Korean) (BERT 입력 제외) | `front.onnx` 57MB, `decoder.onnx` 29MB |
 | 음색 값 뽑기 | [OpenVoice V2](https://huggingface.co/myshell-ai/OpenVoiceV2) | `tone.onnx` 4MB |
 | 음색 바꾸기 | OpenVoice V2 | `convert.onnx` 66MB |
 
-모델은 저장소에 없습니다. 아래처럼 두고 경로를 지정해 빌드합니다. 지정하지 않으면 음성 클론을 쓸 수 없고 기본 목소리로 읽습니다.
-
-```text
-모델폴더/on-device-voice/base.onnx
-모델폴더/on-device-voice/tone.onnx
-모델폴더/on-device-voice/convert.onnx
-모델폴더/on-device-voice/base_tone.bin
-모델폴더/on-device-voice/symbols.txt
-```
+모델은 [model-voice-clone-ko-v1](https://github.com/skt-dorandoran/frontend/releases/tag/model-voice-clone-ko-v1) 릴리스에 있으며, 빌드할 때 Gradle이 받아 SHA-256을 확인하고 앱에 넣습니다. 한 번 받은 파일은 Gradle 사용자 폴더에 두고 다시 씁니다. 모델 없이 빌드하려면 아래처럼 합니다. 그러면 기본 목소리로만 읽습니다.
 
 ```sh
-./gradlew assembleDebug -PonDeviceVoiceDir=/절대/경로/모델폴더 -Pabi=arm64-v8a
+./gradlew assembleDebug -PonDeviceVoice=false
 ```
 
-- 64비트 기기에서만 동작. 메모리가 모자라거나 정해진 시간 안에 만들지 못하면 기본 목소리로 읽음
-- 걸린 시간은 `adb logcat -s OnDeviceVoice`로 확인. 음성과 입력한 글은 로그에 남기지 않음
+- 소리를 만드는 대로 이어서 들려줌. 전화를 거는 동안 휴대폰의 속도를 재고, 문장이 끊기지 않을 만큼 모은 뒤 시작
+- 첫 소리까지 10초를 넘길 것 같거나 메모리가 모자라면 기본 목소리로 읽음. 한 문장을 읽는 도중에는 목소리를 바꾸지 않음
+- 두 번 이어서 느리면 1분 동안 기본 목소리로 읽은 뒤 다시 시도
+- 64비트 기기에서만 동작
 
-**한계**: 음색만 바꾸므로 말투와 억양은 본인과 다릅니다.
+걸린 시간은 `adb logcat -s OnDeviceVoice`로 봅니다. 음성, 음색 값, 입력한 글은 로그에 남기지 않습니다.
+
+| 항목 | 뜻 |
+| --- | --- |
+| `firstMs`, `totalMs`, `audioMs` | 첫 소리까지, 다 만들 때까지 걸린 시간과 만든 소리의 길이 |
+| `waitMs`, `frontMs`, `decodeMs`, `convertMs` | 모델 준비를 기다린 시간과 단계별 시간 |
+| `gaps`, `gapMs` | 문장 중간에 소리가 끊긴 횟수와 시간 |
+| `peakMb`, `fallbacks` | 앱이 가장 많이 쓴 메모리와 기본 목소리로 넘어간 횟수 |
+
+**한계**: 음색만 바꾸므로 말투와 억양은 본인과 다르고, 듣기에 본인 목소리와 차이가 있습니다. 실제 휴대폰에서 걸리는 시간은 아직 재지 않았습니다.
 
 ### Docker로 빌드
 
