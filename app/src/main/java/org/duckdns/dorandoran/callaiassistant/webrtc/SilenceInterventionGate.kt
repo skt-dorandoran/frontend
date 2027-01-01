@@ -5,7 +5,7 @@ import kotlin.math.abs
 /**
  * 침묵 안내("잠시만요")를 재생할지 정한다.
  * 음성 통화는 양쪽이 모두 조용할 때, 텍스트 통화는 상대방이 조용할 때 재생한다.
- * 글로 대화하면 내 말이 인식되지 않아 서버가 내 쪽 침묵을 다시 알리지 않기 때문이다.
+ * 글로 대화하면 내 말이 인식되지 않아 내 쪽 침묵이 다시 잡히지 않기 때문이다.
  */
 class SilenceInterventionGate(private val clock: () -> Long = System::currentTimeMillis) {
     private var localSilenceAtMs = 0L
@@ -80,7 +80,7 @@ class SilenceInterventionGate(private val clock: () -> Long = System::currentTim
     }
 
     private companion object {
-        /** 양쪽 음성 인식 연결의 알림 시각 차이를 흡수하는 여유 */
+        /** 양쪽 침묵을 알아차리는 시각 차이를 흡수하는 여유 */
         const val SYNC_WINDOW_MS = 4500L
         const val MIN_INTERVAL_MS = 2500L
         const val COOLDOWN_AFTER_PLAYBACK_MS = 3200L

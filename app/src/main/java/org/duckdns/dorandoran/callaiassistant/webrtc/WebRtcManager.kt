@@ -26,6 +26,10 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
+import org.duckdns.dorandoran.callaiassistant.auth.AiNotice
+import org.duckdns.dorandoran.callaiassistant.stt.ComprehensionDetector
+import org.duckdns.dorandoran.callaiassistant.stt.LiveCaptions
+import org.duckdns.dorandoran.callaiassistant.stt.RealtimeSttPayload
 import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.util.NetworkUrlUtil
 import org.json.JSONObject
@@ -43,7 +47,6 @@ import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
 import org.webrtc.RtpReceiver
 import org.webrtc.SessionDescription
-import java.util.UUID
 
 /** 전역 고정 방 ID - 사용자 변경 불가 */
 const val WEBRTC_ROOM_ID = "dorandoran-room"
@@ -66,14 +69,14 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     // 상대방/내 오디오 STT 상태는 WebRtcManager 인스턴스별로 분리한다.
-    private var remoteSttWsClient: org.duckdns.dorandoran.callaiassistant.stt.RealtimeTranscribeWsClient? = null
+    private var remoteCaptions: LiveCaptions.Stream? = null
     private var remoteAudioSink: AudioTrackSink? = null
     private var remoteAudioSinkAttachedTrack: AudioTrack? = null
     private var remoteSttHpPrevIn: Float = 0f
     private var remoteSttHpPrevOut: Float = 0f
     private var remoteSttAgcGain: Float = 1f
     private var remoteSttStartJob: Job? = null
-    private var localSttWsClient: org.duckdns.dorandoran.callaiassistant.stt.RealtimeTranscribeWsClient? = null
+    private var localCaptions: LiveCaptions.Stream? = null
     private var localSttHpPrevIn: Float = 0f
     private var localSttHpPrevOut: Float = 0f
     private var localSttAgcGain: Float = 1f
@@ -139,47 +142,27 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
      * 상대방 오디오 STT 연동 시작 (ViewModel 주입 필요)
      */
     fun startRemoteStt(context: Context, viewModel: org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel) {
-        if (remoteSttStartJob?.isActive == true || remoteSttWsClient != null) return
+        if (remoteSttStartJob?.isActive == true || remoteCaptions != null) return
         remoteSttHpPrevIn = 0f
         remoteSttHpPrevOut = 0f
         remoteSttAgcGain = 1f
         remoteSttStartJob = scope.launch(Dispatchers.Default) {
-            val sttClient = org.duckdns.dorandoran.callaiassistant.stt.RealtimeTranscribeWsClient(
-                tag = "$TAG-RemoteStt",
-                silenceThresholdSeconds = 3.0,
-                callId = buildSttCallId("remote"),
-                onInterim = { payload ->
-                    if (payload.text.isNotBlank()) {
-                        viewModel.updateRemoteSttMessage(payload, isFinal = false)
-                    }
-                },
-                onFinal = { payload ->
-                    if (payload.text.isNotBlank()) {
-                        viewModel.updateRemoteSttMessage(payload, isFinal = true)
-                    }
-                },
-                onSilenceDetected = { duration ->
-                    onRemoteSilenceDetected(duration, viewModel)
-                },
-                onComprehension = { payload ->
-                    if (payload.enableAiCorrection) {
-                        if (SettingsStore.isComprehensionAutoAiCorrectionEnabled(context)) {
-                            viewModel.onComprehensionAlert()
-                        }
-                        refreshRemoteSpeakingState()
-                        if (silenceGate.onComprehensionAlert(_isRemoteSpeaking.value)) {
-                            viewModel.onSilenceDetected(0.0)
-                        }
-                    }
-                },
-                onError = { err -> Log.e(TAG, "Remote STT error: $err") }
-            )
-            sttClient.connect()
+            val comprehension = ComprehensionDetector()
+            val captions = LiveCaptions.start(context, "remote", object : CaptionListener() {
+                override fun onInterim(payload: RealtimeSttPayload) = viewModel.updateRemoteSttMessage(payload, isFinal = false)
+
+                override fun onFinal(payload: RealtimeSttPayload) {
+                    viewModel.updateRemoteSttMessage(payload, isFinal = true)
+                    if (comprehension.onFinal(payload.text, System.currentTimeMillis())) onComprehensionFailed(context, viewModel)
+                }
+
+                override fun onSilence(durationSec: Double) = onRemoteSilenceDetected(durationSec, viewModel)
+            })
             withContext(Dispatchers.Main.immediate) {
-                remoteSttWsClient = sttClient
+                remoteCaptions = captions
                 remoteAudioSink = createRemoteAudioSink()
                 attachRemoteAudioSink(_remoteAudioTrack.value)
-                log("Remote STT initialized (server ws)")
+                log("Remote STT initialized")
             }
         }
     }
@@ -189,8 +172,8 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         remoteSttStartJob = null
         detachRemoteAudioSink()
         remoteAudioSink = null
-        remoteSttWsClient?.disconnect()
-        remoteSttWsClient = null
+        remoteCaptions?.stop()
+        remoteCaptions = null
         org.duckdns.dorandoran.callaiassistant.util.ApiClient.auth.onCallEnded()
         remoteSttHpPrevIn = 0f
         remoteSttHpPrevOut = 0f
@@ -205,35 +188,24 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     }
 
     fun startLocalStt(context: Context, viewModel: org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel) {
-        if (localSttStartJob?.isActive == true || localSttWsClient != null) return
+        if (localSttStartJob?.isActive == true || localCaptions != null) return
         localSttHpPrevIn = 0f
         localSttHpPrevOut = 0f
         localSttAgcGain = 1f
         localSttStartJob = scope.launch(Dispatchers.Default) {
-            val sttClient = org.duckdns.dorandoran.callaiassistant.stt.RealtimeTranscribeWsClient(
-                tag = "$TAG-LocalStt",
-                silenceThresholdSeconds = 3.0,
-                callId = buildSttCallId("local"),
-                onInterim = { payload ->
-                    if (payload.text.isNotBlank()) {
-                        viewModel.updateMySttMessage(payload, isFinal = false)
-                    }
-                },
-                onFinal = { payload ->
-                    if (payload.text.isNotBlank()) {
-                        viewModel.updateMySttMessage(payload, isFinal = true)
-                    }
-                },
-                onSilenceDetected = { duration ->
-                    silenceGate.onLocalSilence(duration)?.let(viewModel::onSilenceDetected)
-                },
-                onError = { err -> Log.e(TAG, "Local STT error: $err") }
-            )
-            sttClient.connect()
+            val captions = LiveCaptions.start(context, "local", object : CaptionListener() {
+                override fun onInterim(payload: RealtimeSttPayload) = viewModel.updateMySttMessage(payload, isFinal = false)
+
+                override fun onFinal(payload: RealtimeSttPayload) = viewModel.updateMySttMessage(payload, isFinal = true)
+
+                override fun onSilence(durationSec: Double) {
+                    silenceGate.onLocalSilence(durationSec)?.let(viewModel::onSilenceDetected)
+                }
+            })
             withContext(Dispatchers.Main.immediate) {
-                localSttWsClient = sttClient
+                localCaptions = captions
                 CustomAudioDeviceModule.setMicSamplesListener { audioData, sampleRate, numberOfChannels, bitsPerSample ->
-                    val client = localSttWsClient ?: return@setMicSamplesListener
+                    val captions = localCaptions ?: return@setMicSamplesListener
                     if (bitsPerSample != 16 || numberOfChannels <= 0) return@setMicSamplesListener
                     speechCapture.append(audioData, sampleRate, numberOfChannels)
                     val pcm = pcm16BytesToMonoFloat(audioData, numberOfChannels)
@@ -246,9 +218,9 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                     }
                     val preprocessed = preprocessLocalAudioForStt(sttPcm)
                     if (preprocessed.isEmpty()) return@setMicSamplesListener
-                    client.sendPcm16Mono16k(floatToPcm16Bytes(preprocessed))
+                    captions.push(preprocessed)
                 }
-                log("Local STT initialized (server ws)")
+                log("Local STT initialized")
             }
         }
     }
@@ -257,8 +229,8 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         localSttStartJob?.cancel()
         localSttStartJob = null
         CustomAudioDeviceModule.setMicSamplesListener(null)
-        localSttWsClient?.disconnect()
-        localSttWsClient = null
+        localCaptions?.stop()
+        localCaptions = null
         localSttHpPrevIn = 0f
         localSttHpPrevOut = 0f
         localSttAgcGain = 1f
@@ -273,7 +245,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
 
     private fun createRemoteAudioSink(): AudioTrackSink {
         val handler = AudioTrackSink { audioData, bitsPerSample, sampleRate, numberOfChannels, _, _ ->
-            val client = remoteSttWsClient ?: return@AudioTrackSink
+            val captions = remoteCaptions ?: return@AudioTrackSink
             if (bitsPerSample != 16 || numberOfChannels <= 0) return@AudioTrackSink
 
             // audioData는 콜백이 끝나면 해제되는 메모리이므로 여기서 복사한다.
@@ -313,7 +285,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
             updateRemoteAudioLevel(sttPcm)
             val preprocessed = preprocessRemoteAudioForStt(sttPcm)
             if (preprocessed.isEmpty()) return@AudioTrackSink
-            client.sendPcm16Mono16k(floatToPcm16Bytes(preprocessed))
+            captions.push(preprocessed)
         }
         // 네이티브 스레드로 예외가 나가면 앱이 종료되므로 여기서 막는다.
         return AudioTrackSink { audioData, bitsPerSample, sampleRate, channels, frames, timestampMs ->
@@ -364,11 +336,25 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         }
     }
 
+    private abstract class CaptionListener : LiveCaptions.Listener {
+        override fun onAvailabilityChanged(available: Boolean) =
+            if (available) ApiClient.auth.onCaptionsRecovered() else ApiClient.auth.report(AiNotice.CAPTION_UNAVAILABLE)
+    }
+
+    private fun onComprehensionFailed(
+        context: Context,
+        viewModel: org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel
+    ) {
+        if (SettingsStore.isComprehensionAutoAiCorrectionEnabled(context)) viewModel.onComprehensionAlert()
+        refreshRemoteSpeakingState()
+        if (silenceGate.onComprehensionAlert(_isRemoteSpeaking.value)) viewModel.onSilenceDetected(0.0)
+    }
+
     private fun onRemoteSilenceDetected(
         durationSec: Double,
         viewModel: org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel
     ) {
-        // 서버가 원격 무음을 확정했으면 휴리스틱 발화 상태는 즉시 해제한다.
+        // 인식된 말이 없어 원격 무음이 확정됐으면 휴리스틱 발화 상태는 즉시 해제한다.
         remoteSpeechHoldUntilMs = 0L
         refreshRemoteSpeakingState()
         silenceGate.onRemoteSilence(durationSec, textCallModeActive)?.let(viewModel::onSilenceDetected)
@@ -377,15 +363,6 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     fun markInterventionPlaybackStarted() = silenceGate.onPlaybackStarted()
 
     fun markInterventionPlaybackFinished() = silenceGate.onPlaybackFinished()
-
-    private fun buildSttCallId(suffix: String): String {
-        val base = (currentCallId ?: lastKnownCallId)?.trim().orEmpty()
-        return if (base.isNotBlank()) {
-            "${base}_$suffix"
-        } else {
-            "call_${UUID.randomUUID().toString().replace("-", "").take(12)}_$suffix"
-        }
-    }
 
     fun setLocalAudioTransmissionEnabled(enabled: Boolean) {
         micTransmitControl.setUserEnabled(enabled)
@@ -632,20 +609,6 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
             }
         }
         return output
-    }
-
-    private fun floatToPcm16Bytes(input: FloatArray): ByteArray {
-        if (input.isEmpty()) return ByteArray(0)
-        val bytes = ByteArray(input.size * 2)
-        var idx = 0
-        input.forEach { sample ->
-            val clamped = sample.coerceIn(-1f, 1f)
-            val pcm = (clamped * Short.MAX_VALUE).toInt().toShort()
-            bytes[idx] = (pcm.toInt() and 0xFF).toByte()
-            bytes[idx + 1] = ((pcm.toInt() shr 8) and 0xFF).toByte()
-            idx += 2
-        }
-        return bytes
     }
 
     private fun attachRemoteAudioSink(track: AudioTrack?) {

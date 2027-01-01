@@ -2,11 +2,8 @@ package org.duckdns.dorandoran.callaiassistant.auth
 
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
-import okhttp3.mockwebserver.RecordedRequest
-import org.duckdns.dorandoran.callaiassistant.stt.RealtimeTranscribeWsClient
 import org.duckdns.dorandoran.callaiassistant.ui.screens.accessCodeError
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneApi
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTtsApi
@@ -14,7 +11,6 @@ import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceNotOwnedException
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -307,137 +303,17 @@ class AuthTest {
         assertNull(auth.notice.value)
     }
 
-    private fun connectWebSocket(auth: AuthRepository): String? {
-        val failed = CountDownLatch(1)
-        var error: String? = null
-        val ws = RealtimeTranscribeWsClient(
-            tag = "test",
-            onError = { error = it; failed.countDown() },
-            baseUrl = url(backend).replace("http:", "ws:"),
-            client = client(auth),
-            auth = auth
-        )
-        ws.connect()
-        assertTrue(failed.await(5, TimeUnit.SECONDS))
-        // 실패 뒤에 재시도가 더 이어지지 않는지 확인한다.
-        Thread.sleep(300)
-        ws.disconnect()
-        return error
-    }
-
-    private fun dispatch(ws: (RecordedRequest) -> MockResponse, refresh: () -> MockResponse) {
-        backend.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest) =
-                if (request.path == "/api/v1/auth/refresh") refresh() else ws(request)
-        }
-    }
-
     @Test
-    fun webSocket_sendsTokenInHeaderOnly() {
-        val opened = CountDownLatch(1)
-        backend.enqueue(MockResponse().withWebSocketUpgrade(object : okhttp3.WebSocketListener() {
-            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) = opened.countDown()
-
-            // 서버도 닫아야 tearDown이 연결이 끝나기를 기다리다 실패하지 않는다.
-            override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
-                webSocket.close(code, reason)
-            }
-        }))
+    fun captionNotice_isClearedWhenCaptionsRecover() {
         val auth = registered()
-        val ws = RealtimeTranscribeWsClient(
-            tag = "test",
-            baseUrl = url(backend).replace("http:", "ws:"),
-            client = client(auth),
-            auth = auth
-        )
-        ws.connect()
-        assertTrue(opened.await(5, TimeUnit.SECONDS))
-        val request = backend.takeRequest()
-        assertEquals("Bearer old", request.getHeader("Authorization"))
-        assertFalse(request.path!!.contains("old"))
-        ws.disconnect()
-    }
-
-    @Test
-    fun webSocket_reconnectsAfterServerFailureAndClearsNotice() {
-        val opened = CountDownLatch(1)
-        backend.enqueue(MockResponse().setResponseCode(503))
-        backend.enqueue(MockResponse().withWebSocketUpgrade(object : okhttp3.WebSocketListener() {
-            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) = opened.countDown()
-
-            // 서버도 닫아야 tearDown이 연결이 끝나기를 기다리다 실패하지 않는다.
-            override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
-                webSocket.close(code, reason)
-            }
-        }))
-        val auth = registered()
-        val failed = CountDownLatch(1)
-        val ws = RealtimeTranscribeWsClient(
-            tag = "test",
-            onError = { failed.countDown() },
-            baseUrl = url(backend).replace("http:", "ws:"),
-            client = client(auth),
-            auth = auth
-        )
-        ws.connect()
-        assertTrue(failed.await(5, TimeUnit.SECONDS))
-        assertEquals(AiNotice.CAPTION_UNAVAILABLE, auth.notice.value)
-        assertTrue(opened.await(5, TimeUnit.SECONDS))
-        val deadline = System.currentTimeMillis() + 3_000
-        while (auth.notice.value != null && System.currentTimeMillis() < deadline) Thread.sleep(20)
+        auth.report(AiNotice.CAPTION_UNAVAILABLE)
+        auth.onCaptionsRecovered()
         assertNull(auth.notice.value)
-        ws.disconnect()
-    }
 
-    @Test
-    fun webSocket_doesNotReconnectAfterDisconnect() {
-        backend.enqueue(MockResponse().setResponseCode(503))
-        val auth = registered()
-        connectWebSocket(auth)
-        Thread.sleep(1_500)
-        assertEquals(1, backend.requestCount)
-    }
-
-    @Test
-    fun webSocket403WithInvalidToken_asksForCodeWithoutReconnect() {
-        dispatch({ MockResponse().setResponseCode(403) }, { MockResponse().setResponseCode(401) })
-        val auth = registered()
-        connectWebSocket(auth)
-        assertEquals(2, backend.requestCount)
-        assertEquals(AiNotice.CODE_REJECTED, auth.notice.value)
-    }
-
-    @Test
-    fun webSocket403WithValidToken_reconnectsOnlyOnce() {
-        dispatch({ MockResponse().setResponseCode(403) }, { tokenResponse() })
-        val auth = registered()
-        connectWebSocket(auth)
-        assertEquals(3, backend.requestCount)
-        assertEquals(AuthState.REGISTERED, auth.state.value)
-        assertEquals(AiNotice.CAPTION_UNAVAILABLE, auth.notice.value)
-    }
-
-    @Test
-    fun webSocket401And429_doNotReconnect() {
-        dispatch({ MockResponse().setResponseCode(429) }, { tokenResponse() })
-        val limited = registered()
-        connectWebSocket(limited)
-        assertEquals(1, backend.requestCount)
-        assertEquals(AiNotice.CAPTION_RATE_LIMITED, limited.notice.value)
-
-        dispatch({ MockResponse().setResponseCode(401) }, { tokenResponse() })
-        val rejected = registered()
-        connectWebSocket(rejected)
-        assertEquals(2, backend.requestCount)
-        assertEquals(AiNotice.CODE_REJECTED, rejected.notice.value)
-    }
-
-    @Test
-    fun webSocketUnregistered_doesNotConnect() {
-        val auth = repository(MemoryStore())
-        connectWebSocket(auth)
-        assertEquals(0, backend.requestCount)
-        assertEquals(AiNotice.CODE_REQUIRED, auth.notice.value)
+        // 다른 안내는 자막이 돌아와도 그대로 둔다.
+        auth.report(AiNotice.AI_UNAVAILABLE)
+        auth.onCaptionsRecovered()
+        assertEquals(AiNotice.AI_UNAVAILABLE, auth.notice.value)
     }
 
     private companion object {
