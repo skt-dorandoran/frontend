@@ -28,7 +28,6 @@ jobs:
     env:
       # 에뮬레이터에서 본 실행 서버의 주소
       API_BASE_URL: http://10.0.2.2:8765
-      WS_BASE_URL: ws://10.0.2.2:8765
       SIGNALING_URL: ws://10.0.2.2:8765/signaling
     steps:
       # webrtc-build(약 1.4GB)는 앱 빌드에 쓰지 않으므로 받지 않는다.

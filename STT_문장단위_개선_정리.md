@@ -17,20 +17,19 @@
 - interim은 별도 상태로 관리 후 화면 반영
 
 ## 주요 변경 파일
-- `app/src/main/java/org/duckdns/dorandoran/callaiassistant/stt/RealtimeTranscribeWsClient.kt`
+- `app/src/main/java/org/duckdns/dorandoran/callaiassistant/stt/LiveCaptions.kt`
 - `app/src/main/java/org/duckdns/dorandoran/callaiassistant/webrtc/WebRtcManager.kt`
 - `app/src/main/java/org/duckdns/dorandoran/callaiassistant/ui/viewmodel/CallViewModel.kt`
 
 ## 변경 내용 상세
 
-### 1) WS Payload 메타 확장
-`RealtimeSttPayload`에 아래 필드를 추가해 서버 이벤트 메타를 그대로 전달하도록 변경.
+### 1) 인식 결과 메타
+`RealtimeSttPayload`에 아래 값을 담아 글과 함께 전달한다.
 
 - `start: Double?`
-- `duration: Double?`
 - `speechFinal: Boolean`
 
-`interim`/`final` 파싱 시 해당 값을 채워 ViewModel로 전달한다.
+`stt/CaptionEvents.kt`가 인식 결과에서 중간 글과 확정 문장을 나누고 이 값을 채워 ViewModel로 전달한다.
 
 ### 2) STT 업데이트 호출 방식 변경
 기존에는 `payload.text`만 ViewModel에 전달했지만, 현재는 payload 전체와 `isFinal` 플래그를 전달한다.
@@ -71,7 +70,6 @@ AI 보정 모드 텍스트는 `committed + current` 구조로 표시한다.
 - 재녹음 시작 시 이전 문장이 남는 현상 완화
 
 ## 남은 리스크 / 체크 포인트
-- 네트워크 지연으로 out-of-order 이벤트가 들어올 때 start 없는 이벤트 처리 품질
 - 짧은 발화가 연속되는 상황에서 `speech_final` 타이밍 품질
 - 실제 단말에서의 재현 테스트 필요
 
