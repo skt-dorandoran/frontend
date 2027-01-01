@@ -47,6 +47,11 @@ object ApiClient {
         backend.newBuilder().pingInterval(30, TimeUnit.SECONDS).build()
     }
 
+    /** 발신 통화 전용. 상대가 받았다는 신호를 놓치지 않도록 조용히 끊긴 연결을 더 빨리 찾는다. */
+    val callSignaling: OkHttpClient by lazy {
+        signaling.newBuilder().pingInterval(10, TimeUnit.SECONDS).build()
+    }
+
     val iceServers: IceServerRepository by lazy {
         IceServerRepository(backend, NetworkUrlUtil.DORANDORAN_HTTPS_BASE_URL)
     }

@@ -259,6 +259,9 @@ class InCallActivity : ComponentActivity() {
                         },
                         onRemoteDisconnected = {
                             isSessionEnded = true
+                            webRtcManager?.endNotice?.let {
+                                Toast.makeText(this@InCallActivity, it, Toast.LENGTH_LONG).show()
+                            }
                             callAudioManager.stop()
                             webRtcManager?.hangup()
                             callSignalingManager?.clearIncoming()

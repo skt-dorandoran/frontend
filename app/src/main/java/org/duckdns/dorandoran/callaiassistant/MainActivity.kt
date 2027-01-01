@@ -102,6 +102,7 @@ import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.ui.screens.IncomingCallScreen
 import org.duckdns.dorandoran.callaiassistant.ui.navigation.CallNavHost
 import org.duckdns.dorandoran.callaiassistant.webrtc.CallAudioManager
+import org.duckdns.dorandoran.callaiassistant.webrtc.CONNECT_FAILED_NOTICE
 import org.duckdns.dorandoran.callaiassistant.webrtc.RingbackToneHelper
 import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcManager
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
@@ -817,7 +818,7 @@ private fun PhoneAppContent(
 
     LaunchedEffect(bannerMessage) {
         if (bannerMessage != null) {
-            delay(2000)
+            delay(if (bannerMessage == CONNECT_FAILED_NOTICE) 4000 else 2000)
             bannerMessage = null
             bannerLocked = false
         }
@@ -873,6 +874,7 @@ private fun PhoneAppContent(
                 }
             },
             onRemoteDisconnected = {
+                val notice = webRtcManager.endNotice
                 ringbackToneHelper.stop()
                 callAudioManager.stop()
                 webRtcManager.hangup()
@@ -883,7 +885,7 @@ private fun PhoneAppContent(
                 showWebRtcCall = false
                 selectedTab = 0
                 if (!bannerLocked) {
-                    bannerMessage = "통화가 종료되었습니다"
+                    bannerMessage = notice ?: "통화가 종료되었습니다"
                     bannerLocked = true
                 }
             },
