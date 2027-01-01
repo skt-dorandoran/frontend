@@ -21,3 +21,10 @@ target_link_libraries(audio_mixer
     ${log-lib}
     ${android-lib}
 )
+
+# 통화 자막용 음성 인식. 미리 빌드한 라이브러리이며 만드는 방법은 tinyasr/build.sh에 있다.
+add_library(tinyasr SHARED IMPORTED)
+set_target_properties(tinyasr PROPERTIES
+    IMPORTED_LOCATION ${CMAKE_SOURCE_DIR}/tinyasr/lib/${ANDROID_ABI}/libtinyasr.so)
+add_library(tinyasr_jni SHARED tinyasr/tinyasr_jni.cpp)
+target_link_libraries(tinyasr_jni tinyasr ${android-lib})
