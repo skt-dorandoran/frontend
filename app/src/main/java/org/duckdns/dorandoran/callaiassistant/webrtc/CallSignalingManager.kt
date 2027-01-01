@@ -42,7 +42,6 @@ class CallSignalingManager(private val context: Context) {
     companion object {
         private const val TAG = "CallSignalingManager"
         private const val ACCEPT_CONNECT_TIMEOUT_MS = 5_000L
-        private const val REJECT_RESEND_MS = 120_000L
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -53,8 +52,7 @@ class CallSignalingManager(private val context: Context) {
     private val reconnectAttempt = AtomicInteger(0)
     private val reconnectScheduled = AtomicBoolean(false)
 
-    /** 마지막으로 거절한 통화와 시각. 죽은 연결로 보냈을 수 있어 다시 연결되면 한 번 더 보낸다. */
-    private val lastReject = AtomicReference<Pair<String, Long>?>(null)
+    private val endSignals = EndSignals(SystemClock::elapsedRealtime)
 
     /** 수신 대기 중인지 */
     private val _isListening = MutableStateFlow(false)
@@ -140,9 +138,7 @@ class CallSignalingManager(private val context: Context) {
                 }.toString()
                 Log.d(TAG, "WS -> subscribe: $subscribeMsg")
                 webSocket.send(subscribeMsg)
-                lastReject.getAndSet(null)?.let { (callId, at) ->
-                    if (SystemClock.elapsedRealtime() - at < REJECT_RESEND_MS) webSocket.send(rejectMessage(callId))
-                }
+                endSignals.take().forEach { webSocket.send(it) }
                 scope.launch(Dispatchers.Main.immediate) { onListeningConnected?.invoke() }
                 refreshIceServers()
             }
@@ -306,15 +302,23 @@ class CallSignalingManager(private val context: Context) {
 
     /** 받지 않겠다고 서버에 알린다. 이미 끝난 통화면 서버가 무시한다. */
     fun sendReject(callId: String) {
-        lastReject.set(callId to SystemClock.elapsedRealtime())
-        webSocketRef.get()?.send(rejectMessage(callId))
+        sendEnd("reject", callId)
     }
 
-    private fun rejectMessage(callId: String): String = JSONObject().apply {
-        put("type", "reject")
-        put("roomId", WEBRTC_ROOM_ID)
-        put("callId", callId)
-    }.toString()
+    /** 통화를 끊었다고 서버에 알린다. 연결이 끊겨 있으면 다시 연결되는 대로 보낸다. */
+    fun sendHangup(callId: String) {
+        sendEnd("hangup", callId)
+    }
+
+    private fun sendEnd(type: String, callId: String) {
+        val message = JSONObject().apply {
+            put("type", type)
+            put("roomId", WEBRTC_ROOM_ID)
+            put("callId", callId)
+        }.toString()
+        endSignals.add(message)
+        webSocketRef.get()?.send(message)
+    }
 
     /**
      * 수신 수락 - 사용자가 받기를 눌렀을 때만 호출한다. 반드시 listening(구독) 소켓에서 전송되어야 한다.
