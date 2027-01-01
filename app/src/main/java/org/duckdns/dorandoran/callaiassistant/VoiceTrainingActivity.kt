@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.TextAutoSize
 import android.media.MediaPlayer
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
-import org.duckdns.dorandoran.callaiassistant.voiceclone.WavUtil
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
@@ -62,9 +61,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.collectAsState
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,15 +74,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
-import org.duckdns.dorandoran.callaiassistant.auth.AiNotice
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
-import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.util.AudioTempFiles
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import java.io.File
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceRecorder
 import org.duckdns.dorandoran.callaiassistant.voiceclone.AudioMergeUtil
+import org.duckdns.dorandoran.callaiassistant.voiceclone.OnDeviceVoice
+import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneNotification
+import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore
 
 
 class VoiceTrainingActivity : ComponentActivity() {
@@ -112,8 +109,8 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
     var trainingStep by remember { mutableStateOf(0) }
     var trainingError by remember { mutableStateOf<String?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
-    val voiceIdFlow = remember { MutableStateFlow(org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore.getVoiceId(context)) }
-    val voiceIdState by voiceIdFlow.collectAsState()
+    val hadVoice = remember { VoiceCloneStore.hasVoice(context) }
+    var isVoiceSaved by remember { mutableStateOf(false) }
         // 4단계: ffmpeg 합치기/재생 관련 상태
         var isMerged by remember { mutableStateOf(false) }
         var isPlaying by remember { mutableStateOf(false) }
@@ -217,9 +214,9 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                         }
                     }
                 }
-                // 4페이지에서는 학습 완료(voiceIdState != null)일 때만 닫기 버튼 visible
+                // 4페이지에서는 등록이 끝났거나 실패했을 때만 닫기 버튼 visible
                 if (isTrainingStarted && trainingStep == 4) {
-                    isCloseVisible = voiceIdState != null
+                    isCloseVisible = isVoiceSaved || trainingError != null
                 } else {
                     isCloseVisible = true
                 }
@@ -307,7 +304,7 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = if (voiceIdState != null) "내 목소리 다시 학습" else "내 목소리 학습 시작",
+                                    text = if (hadVoice) "내 목소리 다시 학습" else "내 목소리 학습 시작",
                                     color = ComposeColor.White,
                                     fontWeight = FontWeight.Medium,
                                     fontSize = 17.sp
@@ -448,39 +445,16 @@ private fun VoiceTrainingScreen(onClose: () -> Unit) {
                         // 병합 완료 후 모델 학습 백그라운드 처리
                         if (isMerged && mergedFile.exists()) {
                             coroutineScope.launch {
-                                val duration = try { // m4a duration(ms) 구하기
-                                    android.media.MediaMetadataRetriever().apply { setDataSource(mergedFile.absolutePath) }.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong() ?: 20000L
-                                } catch (_: Exception) { 20000L }
-                                val uuid = java.util.UUID.randomUUID().toString()
-                                // 학습할 수 없는 상태에서 기존 모델부터 지우지 않는다.
-                                if (ApiClient.auth.currentToken() == null) {
-                                    trainingError = "설정 > 접속 코드에서 코드를 등록한 뒤\n다시 학습해 주세요."
-                                    return@launch
+                                // 새 목소리를 뽑은 뒤에 바꾸므로, 실패하면 전에 등록한 목소리가 그대로 남는다.
+                                val tone = OnDeviceVoice.extractTone(context, audioFiles)
+                                val saved = tone != null && withContext(Dispatchers.IO) {
+                                    runCatching { VoiceCloneStore.save(context, tone) }.isSuccess
                                 }
-                                // 기존 voiceId가 있으면 삭제 API 호출
-                                val currentVoiceId = voiceIdState?.takeIf { it.isNotBlank() }
-                                if (currentVoiceId != null) {
-                                    withContext(Dispatchers.IO) {
-                                        org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneApi.deleteVoiceClone(currentVoiceId)
-                                    }
-                                    org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore.setVoiceId(context, "")
-                                    voiceIdFlow.value = ""
-                                }
-                                val trainResp = withContext(Dispatchers.IO) {
-                                    org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneApi.trainVoiceClone(uuid, mergedFile)
-                                }
-                                val voiceId = trainResp?.optString("voiceId")?.takeIf { it.isNotBlank() }
-                                if (voiceId != null) {
-                                    org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore.setVoiceId(context, voiceId)
-                                    voiceIdFlow.value = voiceId
-                                    org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneNotification.showModelComplete(context)
+                                if (saved) {
+                                    isVoiceSaved = true
+                                    VoiceCloneNotification.showModelComplete(context)
                                 } else {
-                                    trainingError = when (ApiClient.auth.notice.value) {
-                                        AiNotice.CODE_REQUIRED, AiNotice.CODE_REJECTED ->
-                                            "설정 > 접속 코드에서 코드를 다시 입력한 뒤\n학습해 주세요."
-                                        AiNotice.RATE_LIMITED -> "사용 횟수를 넘었어요.\n잠시 후 다시 학습해 주세요."
-                                        else -> "서버에 등록하지 못했어요.\n잠시 후 다시 학습해 주세요."
-                                    }
+                                    trainingError = "목소리를 등록하지 못했어요.\n조용한 곳에서 다시 녹음해 주세요."
                                 }
                             }
                         }

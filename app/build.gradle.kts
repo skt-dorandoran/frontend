@@ -79,6 +79,17 @@ if (onDeviceSttDir != null) {
 val includeOnDeviceStt = onDeviceSttDir != null ||
     providers.gradleProperty("onDeviceStt").orNull?.toBooleanStrict() != false
 
+// 음성 클론 모델이 든 폴더(README 참고). 폴더 안에 on-device-voice/ 아래 파일 다섯 개가 있어야 한다. 없으면 음성 클론을 쓸 수 없다.
+val onDeviceVoiceFiles = listOf("base.onnx", "tone.onnx", "convert.onnx", "base_tone.bin", "symbols.txt")
+val onDeviceVoiceDir = providers.gradleProperty("onDeviceVoiceDir").orNull?.takeIf { it.isNotBlank() }?.let(::file)
+if (onDeviceVoiceDir != null) {
+    val expected = onDeviceVoiceFiles.map { "on-device-voice/$it" }.toSet()
+    val found = fileTree(onDeviceVoiceDir).files.map { it.relativeTo(onDeviceVoiceDir).invariantSeparatorsPath }.toSet()
+    if (found != expected) {
+        throw GradleException("onDeviceVoiceDir에는 다음 파일만 있어야 합니다: ${expected.joinToString()}")
+    }
+}
+
 /** 모델 릴리스에서 파일을 받아 SHA-256을 확인하고 앱에 넣을 폴더로 복사한다. 이미 받은 파일은 다시 받지 않는다. */
 @DisableCachingByDefault(because = "받은 파일을 Gradle 사용자 폴더에 따로 둔다")
 abstract class FetchOnDeviceModel : DefaultTask() {
@@ -209,6 +220,7 @@ android {
         }
 
         buildConfigField("boolean", "ON_DEVICE_STT", "$includeOnDeviceStt")
+        buildConfigField("boolean", "ON_DEVICE_VOICE", "${onDeviceVoiceDir != null}")
 
         // NDK 설정
         ndk {
@@ -233,6 +245,12 @@ android {
         // 압축하면 올릴 때마다 전체를 풀어야 한다.
         androidResources.noCompress += listOf("on-device-stt/encoder.onnx", "on-device-stt/decoder.onnx")
     }
+
+    if (onDeviceVoiceDir != null) {
+        sourceSets.getByName("main").assets.directories.add(onDeviceVoiceDir.path)
+    }
+    // sherpa-onnx와 ONNX Runtime이 같은 버전(1.17.1)의 라이브러리를 함께 담고 있다.
+    packaging.jniLibs.pickFirsts += "**/libonnxruntime.so"
 
     signingConfigs {
         if (releaseKeystoreFile.isNotBlank()) {
@@ -308,6 +326,8 @@ dependencies {
 
     // sherpa-onnx TTS (Espeak)
     implementation(files("libs/sherpa-onnx-1.12.24.aar"))
+    // 음성 클론. 버전은 sherpa-onnx에 든 ONNX Runtime과 같아야 한다.
+    implementation(libs.onnxruntime.android)
     implementation(libs.webrtc.android)
 }
 

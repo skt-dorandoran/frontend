@@ -98,8 +98,7 @@ import org.duckdns.dorandoran.callaiassistant.ui.components.RemoteVoiceWaveMini
 import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel
 import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.MessageOrigin
 import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.ChatMessage
-import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore
-import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTtsApi
+import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTts
 import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcConnectionState
 import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcManager
 import org.duckdns.dorandoran.callaiassistant.util.ContactLookupUtil
@@ -155,8 +154,7 @@ fun CallTypingScreen(
     var isBackNavigationInProgress by remember { mutableStateOf(false) }
     val authNotice by ApiClient.auth.notice.collectAsState()
     val aiNotice = if (isReconnecting) AiNotice.RECONNECTING else authNotice
-    val voiceId = remember { VoiceCloneStore.getVoiceId(context) }
-    val isVoiceCloneEnabled = remember { SettingsStore.isVoiceCloneEnabled(context) }
+    val useVoiceClone = remember { VoiceCloneTts.isReady(context) }
     val toneGenerator = remember { ToneGenerator(AudioManager.STREAM_DTMF, 80) }
     val coroutineScope = rememberCoroutineScope()
     val oneClickReplies = remember { SettingsStore.getOneClickReplies(context) }
@@ -231,18 +229,10 @@ fun CallTypingScreen(
             isSendingAiSuggestion = false
         }
         if (isTtsReady) {
-            if (isVoiceCloneEnabled && !voiceId.isNullOrBlank()) {
-                val callIdStr = "call_typing_${System.currentTimeMillis()}"
-                val contextSafe = context.applicationContext
+            if (useVoiceClone) {
                 coroutineScope.launch {
-                    val wavFile = VoiceCloneTtsApi.synthesizeVoiceClone(
-                        callId = callIdStr,
-                        text = textToSend,
-                        voiceId = voiceId,
-                        sourceType = "ai_response",
-                        context = contextSafe
-                    )
-                    if (wavFile != null && wavFile.exists()) {
+                    val wavFile = VoiceCloneTts.synthesize(context.applicationContext, textToSend)
+                    if (wavFile != null) {
                         withContext(Dispatchers.IO) {
                             org.duckdns.dorandoran.callaiassistant.tts.SherpaOnnxTtsManager.playWavFile(
                                 wavFile = wavFile,
@@ -294,14 +284,8 @@ fun CallTypingScreen(
         val text = silenceIntervention.interventionText.ifBlank { "잠시만요" }
         try {
             webRtcManager.markInterventionPlaybackStarted()
-            val wavFile = if (isVoiceCloneEnabled && !voiceId.isNullOrBlank()) {
-                VoiceCloneTtsApi.synthesizeVoiceClone(
-                    callId = "call_typing_${System.currentTimeMillis()}",
-                    text = text,
-                    voiceId = voiceId,
-                    sourceType = "crisis_intervention",
-                    context = context.applicationContext
-                )
+            val wavFile = if (useVoiceClone) {
+                VoiceCloneTts.synthesize(context.applicationContext, text)
             } else {
                 null
             }
@@ -312,7 +296,7 @@ fun CallTypingScreen(
             }
             viewModel.sendMessage(text, origin = MessageOrigin.SILENCE_INTERVENTION)
             val onDone = { webRtcManager.markInterventionPlaybackFinished() }
-            if (wavFile != null && wavFile.exists()) {
+            if (wavFile != null) {
                 withContext(Dispatchers.IO) {
                     org.duckdns.dorandoran.callaiassistant.tts.SherpaOnnxTtsManager.playWavFile(
                         wavFile = wavFile,

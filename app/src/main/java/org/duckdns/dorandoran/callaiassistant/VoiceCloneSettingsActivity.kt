@@ -8,8 +8,6 @@ import androidx.compose.foundation.verticalScroll
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
-import kotlinx.coroutines.flow.MutableStateFlow
-import androidx.compose.runtime.collectAsState
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -29,10 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.duckdns.dorandoran.callaiassistant.ui.theme.LocalAppColors
-import org.duckdns.dorandoran.callaiassistant.auth.AuthState
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
-import org.duckdns.dorandoran.callaiassistant.util.ApiClient
-import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneApi
+import org.duckdns.dorandoran.callaiassistant.voiceclone.OnDeviceVoice
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneNotification
 import org.duckdns.dorandoran.callaiassistant.VoiceTrainingActivity
@@ -62,21 +58,19 @@ internal fun VoiceCloneSettingsContent(onBack: () -> Unit) {
     val activity = context as? Activity
     val inDetailPane by rememberUpdatedState(LocalInDetailPane.current)
     var isVoiceCloneEnabled by remember { mutableStateOf(SettingsStore.isVoiceCloneEnabled(context)) }
-    val voiceIdFlow = remember { MutableStateFlow(VoiceCloneStore.getVoiceId(context)) }
+    var isVoiceTrained by remember { mutableStateOf(VoiceCloneStore.hasVoice(context)) }
 
-    // 액티비티 재진입 시 voiceId 강제 갱신
+    // 녹음 화면에서 돌아오면 등록 상태를 다시 읽는다.
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                voiceIdFlow.value = VoiceCloneStore.getVoiceId(context)
+                isVoiceTrained = VoiceCloneStore.hasVoice(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val voiceId by voiceIdFlow.collectAsState()
-    val isVoiceTrained = voiceId != null
     var isDeleteButtonVisible by remember { mutableStateOf(true) }
     var isModelCreating by remember { mutableStateOf(false) }
     var modelCreateError by remember { mutableStateOf<String?>(null) }
@@ -100,11 +94,10 @@ internal fun VoiceCloneSettingsContent(onBack: () -> Unit) {
     }
 
     fun startTraining() {
-        if (ApiClient.auth.state.value == AuthState.REGISTERED) {
+        if (OnDeviceVoice.isSupported) {
             context.startActivity(Intent(context, VoiceTrainingActivity::class.java))
         } else {
-            Toast.makeText(context, "접속 코드를 먼저 등록해 주세요.", Toast.LENGTH_LONG).show()
-            context.startActivity(Intent(context, AccessCodeActivity::class.java))
+            Toast.makeText(context, "이 기기나 앱에서는 음성 클론을 쓸 수 없어요.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -213,11 +206,10 @@ internal fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                     lineHeight = 20.sp
                 )
 
-                // voiceId가 바뀔 때마다 다시 확인한다.
-                if (remember(voiceId) { VoiceCloneStore.isRetrainRequired(context) }) {
+                if (remember(isVoiceTrained) { VoiceCloneStore.isRetrainRequired(context) }) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "이 기기에서 만든 음성 모델이 아니어서 쓸 수 없어요. 목소리를 다시 학습할 때까지 기본 목소리로 전달해요.",
+                        text = "목소리를 다시 녹음해 주세요. 그때까지 기본 목소리로 전달해요.",
                         color = LocalAppColors.current.textError,
                         fontSize = 14.sp,
                         lineHeight = 20.sp
@@ -242,7 +234,7 @@ internal fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                                 }
                             }
                         }
-                        // 버튼 표시 로직: voiceId 없으면 학습 시작만, 있으면 둘 다
+                        // 버튼 표시 로직: 등록한 목소리가 없으면 학습 시작만, 있으면 둘 다
                         if (!isVoiceTrained) {
                             Button(
                                 onClick = {
@@ -270,7 +262,7 @@ internal fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                                 )
                             }
                         } else {
-                            // voiceId 있으면 두 버튼 모두
+                            // 등록한 목소리가 있으면 두 버튼 모두
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalAlignment = Alignment.CenterHorizontally
@@ -331,34 +323,18 @@ internal fun VoiceCloneSettingsContent(onBack: () -> Unit) {
                                             Button(onClick = {
                                                 showDeleteDialog = false
                                                 isDeleteButtonVisible = false
-                                                val voiceIdLocal = VoiceCloneStore.getVoiceId(context)
-                                                if (voiceIdLocal != null) {
-                                                    coroutineScope.launch {
-                                                        val result = withContext(Dispatchers.IO) {
-                                                            VoiceCloneApi.deleteVoiceClone(voiceIdLocal)
-                                                        }
-                                                        // 실패하면 다시 시도할 수 있고, 새로 학습한 모델도 지울 수 있어야 한다.
-                                                        isDeleteButtonVisible = true
-                                                        val message = when (result) {
-                                                            VoiceCloneApi.DeleteResult.DELETED -> {
-                                                                VoiceCloneStore.clearVoiceId(context)
-                                                                voiceIdFlow.value = null
-                                                                "음성 클론 모델이 삭제되었습니다."
-                                                            }
-                                                            VoiceCloneApi.DeleteResult.NOT_OWNER -> {
-                                                                VoiceCloneStore.requireRetrain(context, voiceIdLocal)
-                                                                voiceIdFlow.value = null
-                                                                "이 기기에서 만든 모델이 아니어서 서버에서 지울 수 없어요. 앱에서는 더 쓰지 않아요."
-                                                            }
-                                                            VoiceCloneApi.DeleteResult.FAILED ->
-                                                                if (ApiClient.auth.state.value == AuthState.REGISTERED) {
-                                                                    "모델 삭제 실패"
-                                                                } else {
-                                                                    "접속 코드를 등록한 뒤 다시 시도해 주세요."
-                                                                }
-                                                        }
-                                                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                                coroutineScope.launch {
+                                                    val deleted = withContext(Dispatchers.IO) { VoiceCloneStore.delete(context) }
+                                                    // 실패하면 다시 시도할 수 있고, 새로 학습한 모델도 지울 수 있어야 한다.
+                                                    isDeleteButtonVisible = true
+                                                    isVoiceTrained = !deleted
+                                                    if (deleted) OnDeviceVoice.clear(context)
+                                                    val message = if (deleted) {
+                                                        "이 휴대폰에 저장한 음성 클론 모델을 삭제했어요."
+                                                    } else {
+                                                        "모델 삭제 실패"
                                                     }
+                                                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                                                 }
                                             }) { Text("확인") }
                                         },

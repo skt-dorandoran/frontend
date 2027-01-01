@@ -114,8 +114,8 @@ import androidx.compose.ui.text.font.FontFamily
 import org.duckdns.dorandoran.callaiassistant.ui.screens.OnboardingPermissionsScreen
 import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel
 import androidx.compose.ui.text.font.Font
-import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore
-import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTtsApi
+import org.duckdns.dorandoran.callaiassistant.voiceclone.OnDeviceVoice
+import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTts
 import org.duckdns.dorandoran.callaiassistant.util.ContactLookupUtil
 import org.duckdns.dorandoran.callaiassistant.util.rememberContactsVersion
 import java.io.File
@@ -1096,6 +1096,7 @@ private fun WebRtcCallContent(
     fun stopIntroTts() {
         TtsManager.shutdown(introTts)
         introTts = null
+        OnDeviceVoice.release()
     }
 
     LaunchedEffect(Unit) {
@@ -1151,19 +1152,9 @@ private fun WebRtcCallContent(
         if (message.isBlank()) {
             return@LaunchedEffect
         }
-        val useVoiceClone = SettingsStore.isVoiceCloneEnabled(context)
-        val voiceId = VoiceCloneStore.getVoiceId(context)
-        if (useVoiceClone && !voiceId.isNullOrBlank()) {
-            val callIdStr = "call_${System.currentTimeMillis()}"
-            val contextSafe = context.applicationContext
-            val wavFile = VoiceCloneTtsApi.synthesizeVoiceClone(
-                callId = callIdStr,
-                text = message,
-                voiceId = voiceId,
-                sourceType = "ai_response",
-                context = contextSafe
-            )
-            if (wavFile != null && wavFile.exists()) {
+        if (VoiceCloneTts.isReady(context)) {
+            val wavFile = VoiceCloneTts.synthesize(context.applicationContext, message)
+            if (wavFile != null) {
                 SherpaOnnxTtsManager.playWavFile(wavFile, audioManager)
             } else {
                 introTts = TtsManager.initializeForCall(
