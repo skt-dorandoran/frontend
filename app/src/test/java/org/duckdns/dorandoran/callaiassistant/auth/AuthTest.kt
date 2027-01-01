@@ -190,6 +190,58 @@ class AuthTest {
         assertEquals("old", auth.currentToken()?.value)
     }
 
+    private fun aiError(code: String) = MockResponse().setResponseCode(503).setHeader("Retry-After", "600")
+        .setBody("""{"detail":"x","code":"$code"}""")
+
+    @Test
+    fun aiFailure_showsReasonUntilAiWorksAgain() {
+        for (path in listOf("/api/v1/ai/correct-speech", "/api/v1/ai/generate-response")) {
+            val auth = registered()
+            val client = client(auth)
+            val responses = listOf(
+                aiError("ai_quota_exceeded") to AiNotice.AI_QUOTA_EXCEEDED,
+                MockResponse() to null,
+                aiError("ai_unavailable") to AiNotice.AI_UNAVAILABLE,
+                aiError("ai_rate_limited") to AiNotice.AI_UNAVAILABLE,
+                MockResponse().setResponseCode(503).setBody("<html>") to AiNotice.AI_UNAVAILABLE,
+                MockResponse() to null
+            )
+            for ((response, notice) in responses) {
+                backend.enqueue(response)
+                get(client, url(backend) + path)
+                assertEquals(notice, auth.notice.value)
+            }
+            assertEquals("old", auth.currentToken()?.value)
+        }
+    }
+
+    @Test
+    fun aiFailure_isNotClearedByOtherRequestsAndKeepsBody() {
+        val auth = registered()
+        val client = client(auth)
+        backend.enqueue(aiError("ai_quota_exceeded"))
+        val request = Request.Builder().url(url(backend) + "/api/v1/ai/correct-speech").build()
+        val body = client.newCall(request).execute().use { it.body?.string().orEmpty() }
+        assertEquals("ai_quota_exceeded", JSONObject(body).getString("code"))
+        backend.enqueue(MockResponse())
+        get(client, url(backend) + "/api/v1/call/ice-servers")
+        assertEquals(AiNotice.AI_QUOTA_EXCEEDED, auth.notice.value)
+
+        // 자막이 안 나오는 것이 더 급한 문제라 그 안내를 먼저 보여 준다.
+        auth.report(AiNotice.CAPTION_UNAVAILABLE)
+        backend.enqueue(aiError("ai_quota_exceeded"))
+        get(client, url(backend) + "/api/v1/ai/correct-speech")
+        assertEquals(AiNotice.CAPTION_UNAVAILABLE, auth.notice.value)
+    }
+
+    @Test
+    fun otherService503_isNotReportedAsAiFailure() {
+        val auth = registered()
+        backend.enqueue(MockResponse().setResponseCode(503))
+        get(client(auth), url(backend) + "/api/v1/call/ice-servers")
+        assertNull(auth.notice.value)
+    }
+
     @Test
     fun voiceModelOfAnotherDevice_isReportedAsNotOwned() {
         val client = client(registered())

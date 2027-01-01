@@ -36,6 +36,7 @@ import org.duckdns.dorandoran.callaiassistant.SettingsActivity
 import org.duckdns.dorandoran.callaiassistant.SettingsStore
 import org.duckdns.dorandoran.callaiassistant.VoiceCloneSettingsActivity
 import org.duckdns.dorandoran.callaiassistant.VoiceTrainingActivity
+import org.duckdns.dorandoran.callaiassistant.auth.AiNotice
 import org.duckdns.dorandoran.callaiassistant.data.CallLogItem
 import org.duckdns.dorandoran.callaiassistant.data.CallType
 import org.duckdns.dorandoran.callaiassistant.ui.screens.CallHistoryItem
@@ -50,6 +51,7 @@ import org.duckdns.dorandoran.callaiassistant.ui.screens.WebRtcInCallScreen
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
 import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.CallViewModel
 import org.duckdns.dorandoran.callaiassistant.ui.viewmodel.MessageOrigin
+import org.duckdns.dorandoran.callaiassistant.util.ApiClient
 import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcConnectionState
 import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcManager
 import java.util.Date
@@ -188,6 +190,20 @@ private fun Typing(extra: CallViewModel.() -> Unit = {}, isReconnecting: Boolean
     )
 }
 
+/** 시험에서는 접속 코드를 등록할 수 없어 안내를 직접 바꾼다. 화면이 끝나면 되돌린다. */
+@Composable
+private fun WithNotice(notice: AiNotice, content: @Composable () -> Unit) {
+    androidx.compose.runtime.DisposableEffect(notice) {
+        val field = ApiClient.auth.javaClass.getDeclaredField("_notice").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val shown = field.get(ApiClient.auth) as kotlinx.coroutines.flow.MutableStateFlow<AiNotice?>
+        val previous = shown.value
+        shown.value = notice
+        onDispose { shown.value = previous }
+    }
+    content()
+}
+
 private val historyItems = listOf(
     CallLogItem(1L, "02-000-0000", "행복 병원", CallType.INCOMING, Date(0), 754),
     CallLogItem(2L, "010-0000-0000", null, CallType.MISSED, Date(0), 0)
@@ -249,6 +265,15 @@ val screenCases = listOf(
     }),
     ScreenCase("typing-reconnecting", hidesNavigationBar = true, prepare = saveReplies, content = {
         Typing(isReconnecting = true)
+    }),
+    ScreenCase("call-ai-quota", hidesNavigationBar = true, content = {
+        WithNotice(AiNotice.AI_QUOTA_EXCEEDED) { InCall(WebRtcConnectionState.IN_CALL, extra = caption("목요일 오후 두 시 괜찮으세요?")) }
+    }),
+    ScreenCase("call-ai-unavailable", hidesNavigationBar = true, content = {
+        WithNotice(AiNotice.AI_UNAVAILABLE) { InCall(WebRtcConnectionState.IN_CALL, extra = caption("목요일 오후 두 시 괜찮으세요?")) }
+    }),
+    ScreenCase("typing-ai-quota", hidesNavigationBar = true, prepare = saveReplies, content = {
+        WithNotice(AiNotice.AI_QUOTA_EXCEEDED) { Typing() }
     }),
     ScreenCase("telecom-ringing", hidesNavigationBar = true, content = {
         InCallScreen(NUMBER, "행복 병원", CallState.RINGING, 0, onAnswerCall = {}, onEndCall = {})
