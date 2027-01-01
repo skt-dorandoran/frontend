@@ -669,6 +669,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
 
     /** 통화 중 끊긴 연결을 다시 잇는 중이면 true. */
     val isReconnecting: StateFlow<Boolean> = recovery.active
+    private val ringback = RingbackTone(scope)
     private val connector = CallConnector(scope, ::onConnectStep) { endByConnection("connect_timeout") }
     // 수신자가 전화를 받았는지. 발신자는 서버가 알려 줘야 안다.
     private var answered = false
@@ -837,6 +838,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
 
     /** 상대방이 끊거나 연결을 잇지 못해 끝날 때. [reason]은 종료 기록에 남는다. */
     private fun endByConnection(reason: String) {
+        ringback.stop()
         if (endReason == null) endReason = reason
         updateEndNotice()
         onRemoteDisconnected?.invoke()
@@ -860,6 +862,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         callSession++
         recovery.reset()
         connector.stop()
+        ringback.stop()
         answered = false
         callSocketOpened = false
         stopNetworkWatch()
@@ -935,6 +938,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         pendingIceCandidates.clear()
         resetCallState()
         endNotice = null
+        if (role == "caller") ringback.prepare()
         updateCallId(callId)
         log("WS connecting ($role)...")
 
@@ -1146,6 +1150,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                     if (hasEverConnected) return@inSession
                     hasEverConnected = true
                     connector.stop()
+                    ringback.stop()
                     connectedAtMs = SystemClock.elapsedRealtime()
                     CustomAudioDeviceModule.clearTtsQueue()
                     log("TTS queue cleared at call start")
@@ -1171,6 +1176,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
             log("WS <- $type$callIdInfo")
             signalingHeard = true
             connector.onSignal(isOffer = type == "offer")
+            ringback.onSignal(type, msg.optInt("peers", 0))
             // 발신 소켓이 참여하기 전에 상대가 받았으면 callee_joined 대신 joined의 peers로 안다.
             val answeredBeforeJoin = type == "joined" && msg.optInt("peers", 0) > 0
             if (type == "callee_joined" || type == "answer" || answeredBeforeJoin) onAnswered()
@@ -1414,6 +1420,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     }
 
     fun hangup(sendSignal: Boolean = true) {
+        ringback.stop()
         // 이미 hangup이 실행된 경우 중복 실행 방지
         if (peerConnection == null && _connectionState.value == WebRtcConnectionState.DISCONNECTED) {
             log("Hangup already executed, skipping")
