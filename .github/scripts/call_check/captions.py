@@ -98,20 +98,9 @@ class Microphone(Speaker):
             await pb_grpc.EmulatorControllerStub(channel).injectAudio(packets())
 
 
-async def microphone_level(mine, name):
-    """앱 없이 에뮬레이터의 마이크를 바로 녹음한 크기(0~1). 녹음하지 못하면 None."""
-    path = "/data/local/tmp/mic.wav"
-    await run(sh, f"rm -f {path}")
-    recording = asyncio.create_task(run(sh, f"timeout 8 tinycap {path} -D 0 -d 0 -c 1 -r 16000 -b 16"))
-    await asyncio.sleep(1)
-    await mine.say(name)
-    record("앱 없이 마이크 녹음", await recording)
-    await run(adb, "pull", path, str(out / "mic.wav"))
-    try:
-        samples = np.frombuffer((out / "mic.wav").read_bytes()[44:], np.int16)
-    except (FileNotFoundError, ValueError):
-        return None
-    return round(float(np.abs(samples.astype(int)).max()) / 32768, 3) if len(samples) > RATE else None
+async def microphone_errors():
+    """에뮬레이터의 오디오 HAL이 마이크를 읽지 못한 횟수. 이때 HAL은 앱에 무음을 대신 준다."""
+    return (await run(adb, "logcat", "-d")).count("pcm_readi failed")
 
 
 def log(kind, label, since):
@@ -193,10 +182,6 @@ async def main():
         await run(sh, "svc data disable")
         await check.unlock()
         await check.register()
-        level = await microphone_level(mine, names[3])
-        # 앱과 상관없이 마이크가 무음인 에뮬레이터에서는 내 말을 시험할 수 없다. 통과로 치지 않고 못 했다고 남긴다.
-        mic_works = level is None or level > 0.01
-        record("에뮬레이터 마이크", {"크기": level, "내 말 시험": "함" if mic_works else "못 함"})
         await check.open_app(peer)
         record("통화 전 메모리(MB)", await run(memory))
         started = await run(clock)
@@ -211,14 +196,22 @@ async def main():
             text = await run(shown)
             expect(f"상대방 말이 자막으로 나옴 {name}", close_to(text, name) and not result["말하는 중 침묵"],
                    {**result, "화면": text[:200]})
+        for attempt in range(1, 4):
+            peer.loudest = 0
+            await mine.say(names[3])
+            await asyncio.sleep(3)
+            if peer.loudest > 0.05:
+                break
+        errors = await microphone_errors()
+        heard = {"크기": round(peer.loudest, 3), "시도": attempt, "마이크 읽기 오류": errors}
+        # API 36 x86_64 에뮬레이터는 통화 내내 마이크를 읽지 못하고 정확히 0만 준다. 그때만 내 말 시험을 빼고, 못 했다고 남긴다.
+        # 오류 없이 무음이면 앱의 문제일 수 있으므로 실패로 둔다.
+        mic_works = not (peer.loudest == 0 and errors > 100)
         if mic_works:
-            for attempt in range(1, 4):
-                peer.loudest = 0
-                await mine.say(names[3])
-                await asyncio.sleep(3)
-                if peer.loudest > 0.05:
-                    break
-            expect("내 말이 마이크로 들어가 상대방에게 들림", peer.loudest > 0.05, {"크기": round(peer.loudest, 3), "시도": attempt})
+            expect("내 말이 마이크로 들어가 상대방에게 들림", peer.loudest > 0.05, heard)
+        else:
+            print("::warning::에뮬레이터가 마이크를 읽지 못해 내 말 자막은 시험하지 못함", flush=True)
+            record("내 말 시험을 못 함", heard)
 
         both = await asyncio.gather(talk(theirs, "remote", names[2]), talk(mine, "local", names[3]))
         expect("함께 말해도 받아씀", all(r["확정까지"] is not None for r in both[:1 + mic_works]), both)
