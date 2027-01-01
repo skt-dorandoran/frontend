@@ -203,10 +203,10 @@ async def main():
             if peer.loudest > 0.05:
                 break
         errors = await microphone_errors()
-        heard = {"크기": round(peer.loudest, 3), "시도": attempt, "마이크 읽기 오류": errors}
-        # API 36 x86_64 에뮬레이터는 통화 내내 마이크를 읽지 못하고 정확히 0만 준다. 그때만 내 말 시험을 빼고, 못 했다고 남긴다.
+        heard = {"크기": round(peer.loudest, 5), "시도": attempt, "마이크 읽기 오류": errors}
+        # API 36 x86_64 에뮬레이터는 통화 내내 마이크를 읽지 못하고 무음을 준다. 그때만 내 말 시험을 빼고, 못 했다고 남긴다.
         # 오류 없이 무음이면 앱의 문제일 수 있으므로 실패로 둔다.
-        mic_works = not (peer.loudest == 0 and errors > 100)
+        mic_works = not (peer.loudest < 0.001 and errors > 100)
         if mic_works:
             expect("내 말이 마이크로 들어가 상대방에게 들림", peer.loudest > 0.05, heard)
         else:
