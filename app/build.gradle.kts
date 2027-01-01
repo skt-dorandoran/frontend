@@ -1,3 +1,10 @@
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -46,17 +53,132 @@ if (missingConfigKeys.isNotEmpty()) {
     logger.warn("설정 값이 비어 있어 앱에서 서버에 연결할 수 없습니다: ${missingConfigKeys.joinToString()} (.env.example 참고)")
 }
 
-// 휴대폰 안에서 받아쓰는 모델. 공개할 수 없는 파일이므로 저장소 밖에 두고 직접 빌드할 때만 넣는다(README 참고).
-// 폴더 안에 on-device-stt/encoder.onnx, decoder.onnx, tokens.txt가 있어야 한다.
+// 휴대폰 안에서 받아쓰는 모델. GitHub에 일반 커밋으로 올릴 수 없는 크기라 이 저장소의 모델 릴리스에서 받는다.
+// 모델을 바꿀 때는 새 태그로 릴리스를 만들고 주소와 해시를 함께 고친다. 릴리스의 파일은 바꾸지 않는다.
+val onDeviceModelTag = "model-dysarthria-whisper-small-v1"
+val onDeviceModelFiles = mapOf(
+    "encoder.onnx" to "c49dc187b85742b84d4aadb0401f251a45210ce7a320134ca466a16cf6cc8d3d",
+    "decoder.onnx" to "17f8d0b44a406ae6a5436a9d2629695af93ecf4217a788551f28c0ed9add610f",
+    "tokens.txt" to "322362bc0c00621c42af0085c7d91b36b00ea9a2efbf05271e537922164cb1b6"
+)
+
+// 다른 모델을 시험할 때 쓰는 폴더(README 참고). 폴더 안에 on-device-stt/encoder.onnx, decoder.onnx, tokens.txt가 있어야 한다.
 val onDeviceSttDir = providers.gradleProperty("onDeviceSttDir").orNull?.takeIf { it.isNotBlank() }?.let(::file)
 if (onDeviceSttDir != null) {
     if (providers.environmentVariable("GITHUB_ACTIONS").isPresent) {
-        throw GradleException("공개되는 빌드에는 휴대폰 안 받아쓰기 모델을 넣을 수 없습니다.")
+        throw GradleException("GitHub Actions에서는 모델 릴리스에 올린 모델만 쓸 수 있습니다.")
     }
-    val expected = setOf("encoder.onnx", "decoder.onnx", "tokens.txt").map { "on-device-stt/$it" }.toSet()
+    val expected = onDeviceModelFiles.keys.map { "on-device-stt/$it" }.toSet()
     val found = fileTree(onDeviceSttDir).files.map { it.relativeTo(onDeviceSttDir).invariantSeparatorsPath }.toSet()
     if (found != expected) {
         throw GradleException("onDeviceSttDir에는 다음 파일만 있어야 합니다: ${expected.joinToString()}")
+    }
+}
+
+// -PonDeviceStt=false면 모델 없이 빌드한다.
+val includeOnDeviceStt = onDeviceSttDir != null ||
+    providers.gradleProperty("onDeviceStt").orNull?.toBooleanStrict() != false
+
+/** 모델 릴리스에서 파일을 받아 SHA-256을 확인하고 앱에 넣을 폴더로 복사한다. 이미 받은 파일은 다시 받지 않는다. */
+@DisableCachingByDefault(because = "받은 파일을 Gradle 사용자 폴더에 따로 둔다")
+abstract class FetchOnDeviceModel : DefaultTask() {
+    @get:Input
+    abstract val baseUrl: Property<String>
+
+    /** 파일 이름과 SHA-256 */
+    @get:Input
+    abstract val sha256: MapProperty<String, String>
+
+    @get:Internal
+    abstract val downloadDir: DirectoryProperty
+
+    @get:Internal
+    abstract val offline: Property<Boolean>
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun run() {
+        val target = outputDir.get().dir("on-device-stt").asFile.apply { mkdirs() }
+        sha256.get().forEach { (name, expected) ->
+            val file = downloadDir.get().file(name).asFile
+            if (!file.isFile || hash(file) != expected) download(name, expected, file)
+            file.copyTo(target.resolve(name), overwrite = true)
+        }
+    }
+
+    private fun download(name: String, expected: String, file: File) {
+        val url = "${baseUrl.get()}/$name"
+        val hint = "모델 없이 빌드하려면 -PonDeviceStt=false를 붙이세요."
+        if (offline.get()) {
+            throw GradleException("기기 안 받아쓰기 모델을 아직 받지 않아 오프라인으로 빌드할 수 없습니다: $url\n$hint")
+        }
+        file.parentFile.mkdirs()
+        // 받다가 끊긴 파일이 남거나 다른 빌드와 섞이지 않도록 확인한 뒤에 옮긴다.
+        val part = File.createTempFile(name, ".part", file.parentFile)
+        try {
+            fetch(url, part, hint)
+            val actual = hash(part)
+            if (actual != expected) {
+                throw GradleException("받은 모델 파일의 SHA-256이 다릅니다: $url\n  기대한 값 $expected\n  받은 값   $actual")
+            }
+            Files.move(part.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            part.delete()
+        }
+    }
+
+    private fun fetch(url: String, part: File, hint: String) {
+        for (attempt in 1..ATTEMPTS) {
+            try {
+                logger.lifecycle("기기 안 받아쓰기 모델을 받습니다: $url")
+                val connection = URI(url).toURL().openConnection() as HttpURLConnection
+                connection.connectTimeout = 30_000
+                connection.readTimeout = 60_000
+                try {
+                    if (connection.responseCode != 200) throw IOException("HTTP ${connection.responseCode}")
+                    connection.inputStream.use { input -> part.outputStream().use { input.copyTo(it) } }
+                } finally {
+                    connection.disconnect()
+                }
+                return
+            } catch (e: IOException) {
+                if (attempt == ATTEMPTS) {
+                    throw GradleException("기기 안 받아쓰기 모델을 받지 못했습니다. 네트워크를 확인하세요: $url ($e)\n$hint", e)
+                }
+                Thread.sleep(3_000L * attempt)
+            }
+        }
+    }
+
+    private fun hash(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 16)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private companion object {
+        const val ATTEMPTS = 3
+    }
+}
+
+if (includeOnDeviceStt && onDeviceSttDir == null) {
+    val fetchOnDeviceModel = tasks.register<FetchOnDeviceModel>("fetchOnDeviceModel") {
+        baseUrl = "https://github.com/skt-dorandoran/frontend/releases/download/$onDeviceModelTag"
+        sha256 = onDeviceModelFiles
+        downloadDir = gradle.gradleUserHomeDir.resolve("tmate-models/$onDeviceModelTag")
+        offline = gradle.startParameter.isOffline
+    }
+    androidComponents.onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(fetchOnDeviceModel, FetchOnDeviceModel::outputDir)
     }
 }
 
@@ -86,7 +208,7 @@ android {
             buildConfigField("String", key, "\"$literal\"")
         }
 
-        buildConfigField("boolean", "ON_DEVICE_STT", "${onDeviceSttDir != null}")
+        buildConfigField("boolean", "ON_DEVICE_STT", "$includeOnDeviceStt")
 
         // NDK 설정
         ndk {
@@ -106,6 +228,8 @@ android {
 
     if (onDeviceSttDir != null) {
         sourceSets.getByName("main").assets.directories.add(onDeviceSttDir.path)
+    }
+    if (includeOnDeviceStt) {
         // 압축하면 올릴 때마다 전체를 풀어야 한다.
         androidResources.noCompress += listOf("on-device-stt/encoder.onnx", "on-device-stt/decoder.onnx")
     }
