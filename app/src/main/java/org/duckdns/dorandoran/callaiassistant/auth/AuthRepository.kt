@@ -30,6 +30,10 @@ enum class AiNotice(val message: String, val blocksCaptions: Boolean) {
     CAPTION_RATE_LIMITED("자막을 너무 많이 사용해 잠시 멈췄어요. 통화는 계속됩니다.", true),
     CAPTION_UNAVAILABLE("자막 서버에 연결하지 못해 자막이 나오지 않아요. 통화는 계속됩니다.", true),
     RATE_LIMITED("AI 기능을 너무 많이 사용했어요. 잠시 후 다시 시도해 주세요.", false),
+
+    /** 서버가 쓰는 외부 AI의 사용량이 떨어짐. 보정과 추천 답변에만 해당한다. */
+    AI_QUOTA_EXCEEDED("AI 사용량을 다 써서 보정과 새 추천 답변을 쓸 수 없어요. 통화와 자막은 계속됩니다.", false),
+    AI_UNAVAILABLE("지금은 AI 보정과 새 추천 답변을 쓸 수 없어요. 통화와 자막은 계속됩니다.", false),
     VOICE_RETRAIN_REQUIRED(
         "이 기기에서 만든 음성 모델이 아니어서 기본 목소리로 전달했어요. 설정 > 음성 클론에서 다시 학습해 주세요.",
         false
@@ -132,6 +136,11 @@ class AuthRepository(
 
     fun clearRateLimit() = synchronized(stateLock) {
         if (callNotice == AiNotice.RATE_LIMITED) setCallNotice(null)
+    }
+
+    /** 보정이나 추천 답변이 다시 되면 안내를 지운다. */
+    fun onAiTextSucceeded() = synchronized(stateLock) {
+        if (callNotice == AiNotice.AI_QUOTA_EXCEEDED || callNotice == AiNotice.AI_UNAVAILABLE) setCallNotice(null)
     }
 
     private fun accept(newToken: AuthToken) = synchronized(stateLock) {
