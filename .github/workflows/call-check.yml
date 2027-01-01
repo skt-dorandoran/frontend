@@ -128,7 +128,7 @@ jobs:
           MINUTES: ${{ inputs.minutes || '1' }}
           GRPC_VERBOSITY: NONE
         run: |
-          venv/bin/pip install --quiet grpcio-tools==1.86.1
+          venv/bin/pip install --quiet grpcio-tools==1.86.1 numpy
           mkdir -p proto
           venv/bin/python -m grpc_tools.protoc -I "$ANDROID_HOME/emulator/lib" --python_out=proto --grpc_python_out=proto emulator_controller.proto
           adb shell locksettings clear --old 1234
