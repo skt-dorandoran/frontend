@@ -6,8 +6,7 @@ import uuid
 
 from aiohttp import WSMsgType, web
 from aiortc import RTCConfiguration, RTCPeerConnection, RTCSessionDescription
-from aiortc.contrib.media import MediaBlackhole
-from aiortc.mediastreams import AudioStreamTrack
+from aiortc.mediastreams import AudioStreamTrack, MediaStreamError
 from aiortc.sdp import candidate_from_sdp
 
 PORT = int(os.environ.get("CALL_CHECK_PORT", 8765))
@@ -24,6 +23,8 @@ class Peer:
         self.accepted = 0
         self.answered = False
         self.make_track = AudioStreamTrack
+        self.loudest = 0  # 앱이 보낸 소리 가운데 가장 큰 값(0~1). 쓰는 쪽에서 0으로 되돌린다.
+        self.listening = None
         self.requests = []  # AI 기능이 보낸 (경로, 내용)
 
     async def app(self):
@@ -101,12 +102,10 @@ class Peer:
 
     async def offer(self):
         self.pc = pc = RTCPeerConnection(RTCConfiguration(iceServers=[]))
-        sink = MediaBlackhole()
 
         @pc.on("track")
-        async def on_track(track):
-            sink.addTrack(track)
-            await sink.start()
+        def on_track(track):
+            self.listening = asyncio.create_task(self.listen(track))
 
         @pc.on("connectionstatechange")
         def on_state():
@@ -117,6 +116,14 @@ class Peer:
         await asyncio.sleep(1)  # 앱이 PeerConnection을 만들 시간을 준다.
         await pc.setLocalDescription(await pc.createOffer())
         await self.send(type="offer", offer={"type": "offer", "sdp": pc.localDescription.sdp})
+
+    async def listen(self, track):
+        try:
+            while True:
+                samples = (await track.recv()).to_ndarray()
+                self.loudest = max(self.loudest, float(abs(samples.astype(int)).max()) / 32768)
+        except MediaStreamError:
+            pass
 
     async def packets(self):
         if not self.pc:

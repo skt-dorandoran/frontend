@@ -191,6 +191,14 @@ async def main():
             text = await run(shown)
             expect(f"상대방 말이 자막으로 나옴 {name}", close_to(text, name) and not result["말하는 중 침묵"],
                    {**result, "화면": text[:200]})
+        for attempt in range(1, 4):
+            peer.loudest = 0
+            await mine.say(names[3])
+            await asyncio.sleep(3)
+            if peer.loudest > 0.05:
+                break
+        expect("내 말이 마이크로 들어가 상대방에게 들림", peer.loudest > 0.05, {"크기": round(peer.loudest, 3), "시도": attempt})
+
         both = await asyncio.gather(talk(theirs, "remote", names[2]), talk(mine, "local", names[3]))
         expect("함께 말해도 양쪽을 받아씀", all(r["확정까지"] is not None for r in both), both)
 
