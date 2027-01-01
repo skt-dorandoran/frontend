@@ -79,20 +79,35 @@ if (onDeviceSttDir != null) {
 val includeOnDeviceStt = onDeviceSttDir != null ||
     providers.gradleProperty("onDeviceStt").orNull?.toBooleanStrict() != false
 
-// 음성 클론 모델이 든 폴더(README 참고). 폴더 안에 on-device-voice/ 아래 파일 다섯 개가 있어야 한다. 없으면 음성 클론을 쓸 수 없다.
-val onDeviceVoiceFiles = listOf("base.onnx", "tone.onnx", "convert.onnx", "base_tone.bin", "symbols.txt")
-val onDeviceVoiceDir = providers.gradleProperty("onDeviceVoiceDir").orNull?.takeIf { it.isNotBlank() }?.let(::file)
-if (onDeviceVoiceDir != null) {
-    val expected = onDeviceVoiceFiles.map { "on-device-voice/$it" }.toSet()
-    val found = fileTree(onDeviceVoiceDir).files.map { it.relativeTo(onDeviceVoiceDir).invariantSeparatorsPath }.toSet()
-    if (found != expected) {
-        throw GradleException("onDeviceVoiceDir에는 다음 파일만 있어야 합니다: ${expected.joinToString()}")
-    }
-}
+// 음성 클론 모델. 받는 방법과 바꾸는 방법은 위와 같다.
+val onDeviceVoiceTag = "model-voice-clone-ko-v1"
+val onDeviceVoiceFiles = mapOf(
+    "front.onnx" to "bf0963bb179f957efb3b38620ca137f1e1da95e465823504636090ebc7a9dc02",
+    "decoder.onnx" to "b1f70eceb436e400af46ee734096efde1d5e8dcfa29397d69d12403a9b322a10",
+    "convert.onnx" to "c9ec38fba9b317980d4bf2f1ac33301a5e3505ae15e577e4c5656d10ee860c35",
+    "tone.onnx" to "8d49474807dab853fbec58d8e6b54fd547f261468a84777b60f67e2d3ee51ad0",
+    "base_tone.bin" to "f1a25678f2fd860d22a0b3096ff57631695ebc6c1034cdb93abcca685a4b1e22",
+    "symbols.txt" to "09525f598c8853ae932c0324062c149c9b1c0bc71604a0e8998dca64fdcb1156"
+)
+
+// -PonDeviceVoice=false면 음성 클론 모델 없이 빌드한다. 그러면 기본 목소리로만 읽는다.
+val includeOnDeviceVoice = providers.gradleProperty("onDeviceVoice").orNull?.toBooleanStrict() != false
 
 /** 모델 릴리스에서 파일을 받아 SHA-256을 확인하고 앱에 넣을 폴더로 복사한다. 이미 받은 파일은 다시 받지 않는다. */
 @DisableCachingByDefault(because = "받은 파일을 Gradle 사용자 폴더에 따로 둔다")
 abstract class FetchOnDeviceModel : DefaultTask() {
+    /** 안내 문구에 쓰는 이름 */
+    @get:Input
+    abstract val label: Property<String>
+
+    /** 이 모델을 빼고 빌드하는 Gradle 속성 */
+    @get:Input
+    abstract val skipProperty: Property<String>
+
+    /** assets 안의 폴더 */
+    @get:Input
+    abstract val assetFolder: Property<String>
+
     @get:Input
     abstract val baseUrl: Property<String>
 
@@ -111,7 +126,7 @@ abstract class FetchOnDeviceModel : DefaultTask() {
 
     @TaskAction
     fun run() {
-        val target = outputDir.get().dir("on-device-stt").asFile.apply { mkdirs() }
+        val target = outputDir.get().dir(assetFolder.get()).asFile.apply { mkdirs() }
         sha256.get().forEach { (name, expected) ->
             val file = downloadDir.get().file(name).asFile
             if (!file.isFile || hash(file) != expected) download(name, expected, file)
@@ -121,9 +136,9 @@ abstract class FetchOnDeviceModel : DefaultTask() {
 
     private fun download(name: String, expected: String, file: File) {
         val url = "${baseUrl.get()}/$name"
-        val hint = "모델 없이 빌드하려면 -PonDeviceStt=false를 붙이세요."
+        val hint = "모델 없이 빌드하려면 -P${skipProperty.get()}=false를 붙이세요."
         if (offline.get()) {
-            throw GradleException("기기 안 받아쓰기 모델을 아직 받지 않아 오프라인으로 빌드할 수 없습니다: $url\n$hint")
+            throw GradleException("${label.get()}을 아직 받지 않아 오프라인으로 빌드할 수 없습니다: $url\n$hint")
         }
         file.parentFile.mkdirs()
         // 받다가 끊긴 파일이 남거나 다른 빌드와 섞이지 않도록 확인한 뒤에 옮긴다.
@@ -143,7 +158,7 @@ abstract class FetchOnDeviceModel : DefaultTask() {
     private fun fetch(url: String, part: File, hint: String) {
         for (attempt in 1..ATTEMPTS) {
             try {
-                logger.lifecycle("기기 안 받아쓰기 모델을 받습니다: $url")
+                logger.lifecycle("${label.get()}을 받습니다: $url")
                 val connection = URI(url).toURL().openConnection() as HttpURLConnection
                 connection.connectTimeout = 30_000
                 connection.readTimeout = 60_000
@@ -156,7 +171,7 @@ abstract class FetchOnDeviceModel : DefaultTask() {
                 return
             } catch (e: IOException) {
                 if (attempt == ATTEMPTS) {
-                    throw GradleException("기기 안 받아쓰기 모델을 받지 못했습니다. 네트워크를 확인하세요: $url ($e)\n$hint", e)
+                    throw GradleException("${label.get()}을 받지 못했습니다. 네트워크를 확인하세요: $url ($e)\n$hint", e)
                 }
                 Thread.sleep(3_000L * attempt)
             }
@@ -181,16 +196,32 @@ abstract class FetchOnDeviceModel : DefaultTask() {
     }
 }
 
-if (includeOnDeviceStt && onDeviceSttDir == null) {
-    val fetchOnDeviceModel = tasks.register<FetchOnDeviceModel>("fetchOnDeviceModel") {
-        baseUrl = "https://github.com/skt-dorandoran/frontend/releases/download/$onDeviceModelTag"
-        sha256 = onDeviceModelFiles
-        downloadDir = gradle.gradleUserHomeDir.resolve("tmate-models/$onDeviceModelTag")
+fun fetchModelForEveryBuild(
+    taskName: String, label: String, skipProperty: String, assetFolder: String, tag: String, files: Map<String, String>
+) {
+    val fetch = tasks.register<FetchOnDeviceModel>(taskName) {
+        this.label = label
+        this.skipProperty = skipProperty
+        this.assetFolder = assetFolder
+        baseUrl = "https://github.com/skt-dorandoran/frontend/releases/download/$tag"
+        sha256 = files
+        downloadDir = gradle.gradleUserHomeDir.resolve("tmate-models/$tag")
         offline = gradle.startParameter.isOffline
     }
     androidComponents.onVariants { variant ->
-        variant.sources.assets?.addGeneratedSourceDirectory(fetchOnDeviceModel, FetchOnDeviceModel::outputDir)
+        variant.sources.assets?.addGeneratedSourceDirectory(fetch, FetchOnDeviceModel::outputDir)
     }
+}
+
+if (includeOnDeviceStt && onDeviceSttDir == null) {
+    fetchModelForEveryBuild(
+        "fetchOnDeviceModel", "기기 안 받아쓰기 모델", "onDeviceStt", "on-device-stt", onDeviceModelTag, onDeviceModelFiles
+    )
+}
+if (includeOnDeviceVoice) {
+    fetchModelForEveryBuild(
+        "fetchOnDeviceVoice", "음성 클론 모델", "onDeviceVoice", "on-device-voice", onDeviceVoiceTag, onDeviceVoiceFiles
+    )
 }
 
 // 배포용 서명 정보. 없으면 release APK는 서명되지 않은 채로 만들어진다(debug 키로 대신하지 않는다).
@@ -220,7 +251,7 @@ android {
         }
 
         buildConfigField("boolean", "ON_DEVICE_STT", "$includeOnDeviceStt")
-        buildConfigField("boolean", "ON_DEVICE_VOICE", "${onDeviceVoiceDir != null}")
+        buildConfigField("boolean", "ON_DEVICE_VOICE", "$includeOnDeviceVoice")
 
         // NDK 설정
         ndk {
@@ -246,9 +277,6 @@ android {
         androidResources.noCompress += listOf("on-device-stt/encoder.onnx", "on-device-stt/decoder.onnx")
     }
 
-    if (onDeviceVoiceDir != null) {
-        sourceSets.getByName("main").assets.directories.add(onDeviceVoiceDir.path)
-    }
     // sherpa-onnx와 ONNX Runtime이 같은 버전(1.17.1)의 라이브러리를 함께 담고 있다.
     packaging.jniLibs.pickFirsts += "**/libonnxruntime.so"
 

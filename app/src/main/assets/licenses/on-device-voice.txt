@@ -7,13 +7,15 @@ MeloTTS 한국어 모델과 추론 코드
 - https://github.com/myshell-ai/MeloTTS
 - https://huggingface.co/myshell-ai/MeloTTS-Korean
 - Copyright (c) 2024 MyShell.ai, MIT License
-- ONNX로 변환하고 한국어 BERT 입력을 뺐습니다. 가중치는 16비트로 저장했습니다.
+- ONNX로 변환하면서 한국어 BERT 입력을 빼고, 글을 처리하는 front.onnx와 소리를 만드는 decoder.onnx로 나눴습니다. 가중치는 16비트로 저장했습니다.
+- 원본 개정 0207e5adfc90129a51b6b03d89be6d84360ed323. symbols.txt는 모델의 기호 목록입니다.
 
 OpenVoice V2 음색 변환 모델과 추론 코드
 - https://github.com/myshell-ai/OpenVoice
 - https://huggingface.co/myshell-ai/OpenVoiceV2
 - Copyright 2024 MyShell.ai, MIT License
-- ONNX로 변환했습니다. 가중치는 16비트로 저장했습니다.
+- 음색 값을 뽑는 tone.onnx와 음색을 바꾸는 convert.onnx로 나눠 ONNX로 변환했습니다. 가중치는 16비트로 저장했습니다.
+- 원본 개정 f36e7edfe1684461a8343844af60babc2efbb727. base_tone.bin은 원본이 배포한 한국어 기본 화자의 음색 값입니다.
 
 두 모델의 배포자는 학습에 쓴 음성의 출처를 밝히지 않았습니다.
 

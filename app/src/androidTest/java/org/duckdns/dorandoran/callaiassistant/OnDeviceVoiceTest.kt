@@ -1,15 +1,16 @@
 package org.duckdns.dorandoran.callaiassistant
 
+import android.media.AudioManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.duckdns.dorandoran.callaiassistant.voiceclone.OnDeviceVoice
+import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceAudio
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore
 import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTts
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeFalse
@@ -23,6 +24,7 @@ import kotlin.math.abs
 @RunWith(AndroidJUnit4::class)
 class OnDeviceVoiceTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext
+    private val audioManager = context.getSystemService(AudioManager::class.java)
     private val folder = "sherpa-onnx/sherpa-onnx-streaming-zipformer-korean-2024-06-16/test_wavs"
     private val work = File(context.cacheDir, "voice_training_test").apply { mkdirs() }
 
@@ -44,7 +46,7 @@ class OnDeviceVoiceTest {
         SettingsStore.setVoiceCloneEnabled(context, true)
         VoiceCloneStore.save(context, FloatArray(256))
         assertNull(OnDeviceVoice.extractTone(context, recordings()))
-        assertNull(VoiceCloneTts.synthesize(context, "안녕하세요."))
+        assertEquals("안녕하세요.", VoiceCloneTts.speak(context, "안녕하세요.", audioManager))
     }
 
     @Test
@@ -59,21 +61,32 @@ class OnDeviceVoiceTest {
 
         // 에뮬레이터는 느리므로 넉넉히 기다린다. 걸린 시간은 로그로 본다.
         for (text in listOf("네, 지금 전화 받을 수 있어요.", "예약을 내일 오후 3시로 바꿔 주세요. 늦으면 다시 연락드릴게요.")) {
-            val audio = OnDeviceVoice.synthesize(context, text, VoiceCloneStore.load(context)!!, timeoutMs = 120_000)
-            assertNotNull(text, audio)
-            val seconds = audio!!.size.toDouble() / OnDeviceVoice.SAMPLE_RATE
+            val pieces = ArrayList<FloatArray>()
+            assertNull(text, OnDeviceVoice.speak(context, text, VoiceCloneStore.load(context)!!, startLimitMs = 120_000) { pieces.add(it) })
+            val audio = VoiceAudio.concat(pieces)
+            val seconds = audio.size.toDouble() / OnDeviceVoice.SAMPLE_RATE
             assertTrue("$text: $seconds", seconds in text.length * 0.07..text.length * 0.4)
             assertTrue(text, audio.all { it.isFinite() } && audio.maxOf { abs(it) } in 0.05f..1.5f)
         }
 
-        // 기다리는 시간이 지나면 만들기를 멈추고, 통화가 끝나기 전에는 다시 기다리지 않는다.
-        assertNull(OnDeviceVoice.synthesize(context, "잠시만 기다려 주세요.", tone, timeoutMs = 50))
-        assertNull(VoiceCloneTts.synthesize(context, "안녕하세요."))
+        // 첫 소리가 늦으면 시작하지 않고 글을 돌려준다. 한 번 느렸다고 그 통화에서 계속 쉬지는 않는다.
+        val text = "잠시만 기다려 주세요."
+        assertEquals(text, OnDeviceVoice.speak(context, text, tone, startLimitMs = 50) { error("played") })
+        assertNull(OnDeviceVoice.speak(context, text, tone, startLimitMs = 120_000) { true })
+
+        // 연달아 느리면 잠시 쉬고, 통화가 끝나면 풀린다.
+        repeat(2) { assertEquals(text, OnDeviceVoice.speak(context, text, tone, startLimitMs = 50) { error("played") }) }
+        assertEquals(text, OnDeviceVoice.speak(context, text, tone, startLimitMs = 120_000) { error("played") })
         OnDeviceVoice.release()
+
+        // 재생이 멈추면 나머지를 만들지 않는다.
+        var played = 0
+        assertNull(OnDeviceVoice.speak(context, "네. 알겠습니다. 고맙습니다.", tone, startLimitMs = 120_000) { played++; false })
+        assertEquals(1, played)
 
         assertTrue(VoiceCloneStore.delete(context))
         assertFalse(VoiceCloneTts.isReady(context))
-        assertNull(VoiceCloneTts.synthesize(context, "안녕하세요."))
+        assertEquals("안녕하세요.", VoiceCloneTts.speak(context, "안녕하세요.", audioManager))
     }
 
     @Test

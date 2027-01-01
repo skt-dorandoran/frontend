@@ -140,15 +140,5 @@ internal object VoiceAudio {
         return out
     }
 
-    fun writeWav(file: File, audio: FloatArray, sampleRate: Int) {
-        val size = audio.size * 2
-        val buffer = ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN)
-        buffer.put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray()).putInt(16)
-            .putShort(1).putShort(1).putInt(sampleRate).putInt(sampleRate * 2).putShort(2).putShort(16)
-            .put("data".toByteArray()).putInt(size)
-        audio.forEach { buffer.putShort((it.coerceIn(-1f, 1f) * 32767).toInt().toShort()) }
-        file.writeBytes(buffer.array())
-    }
-
     private tailrec fun gcd(a: Int, b: Int): Int = if (b == 0) a else gcd(b, a % b)
 }

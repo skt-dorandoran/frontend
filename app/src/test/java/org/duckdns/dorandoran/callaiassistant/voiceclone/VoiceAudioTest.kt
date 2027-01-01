@@ -3,7 +3,6 @@ package org.duckdns.dorandoran.callaiassistant.voiceclone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -32,20 +31,6 @@ class VoiceAudioTest {
         assertTrue(VoiceAudio.trim(audio, 22050).size in 22050..27000)
         assertEquals(0, VoiceAudio.trim(FloatArray(22050), 22050).size)
         assertEquals(0, VoiceAudio.trim(FloatArray(0), 22050).size)
-    }
-
-    @Test
-    fun writeWav_hasPcmHeader() {
-        val file = File.createTempFile("voice", ".wav")
-        try {
-            VoiceAudio.writeWav(file, floatArrayOf(0f, 1f, -2f), 22050)
-            val bytes = file.readBytes()
-            assertEquals(50, bytes.size)
-            assertEquals("RIFF", String(bytes, 0, 4))
-            assertEquals("data", String(bytes, 36, 4))
-        } finally {
-            file.delete()
-        }
     }
 
     @Test

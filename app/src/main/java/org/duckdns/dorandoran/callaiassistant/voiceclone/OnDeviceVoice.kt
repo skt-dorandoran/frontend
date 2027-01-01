@@ -19,6 +19,7 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 휴대폰 안에서 목소리를 등록하고, 글을 그 목소리로 바꾼다. 녹음과 음색 값은 기기 밖으로 나가지 않는다.
@@ -30,7 +31,8 @@ import java.util.concurrent.Executors
 object OnDeviceVoice {
     private const val TAG = "OnDeviceVoice"
     private const val DIR = "on-device-voice"
-    private const val BASE = "base.onnx"
+    private const val FRONT = "front.onnx"
+    private const val DECODER = "decoder.onnx"
     private const val TONE = "tone.onnx"
     private const val CONVERT = "convert.onnx"
     const val SAMPLE_RATE = 22050
@@ -44,10 +46,9 @@ object OnDeviceVoice {
     private const val NOISE_W = 0.8f
     private const val TAU = 0.3f
 
-    // 길면 메모리를 많이 쓰므로 나눠서 바꾼다. 앞뒤를 겹쳐 한 번에 바꾼 것과 같은 소리를 낸다.
     private const val HOP = 256
-    private const val CHUNK = 258 * HOP
-    private const val CONTEXT = 52 * HOP
+    private const val BASE_HOP = 512
+    private const val LATENT_SIZE = 192
 
     private val worker = Executors.newSingleThreadExecutor { task ->
         Thread({
@@ -57,12 +58,15 @@ object OnDeviceVoice {
     }
 
     private class Synthesizer(
-        val base: OrtSession,
+        val front: OrtSession,
+        val decoder: OrtSession,
         val convert: OrtSession,
         val text: KoreanSpeechText,
         val symbols: Map<String, Long>,
         val sourceTone: FloatArray
-    )
+    ) {
+        fun close() = listOf(front, decoder, convert).forEach { it.close() }
+    }
 
     // worker에서만 읽고 쓴다.
     private var synthesizer: Synthesizer? = null
@@ -70,14 +74,23 @@ object OnDeviceVoice {
     @Volatile
     private var broken = false
 
-    // 이 통화에서 한 번 시간을 넘겼으면 다시 기다리게 하지 않는다.
+    // 연달아 느렸으면 통화 음성과 자막을 방해하지 않도록 잠시 쉬었다가 다시 해 본다.
     @Volatile
-    private var tooSlow = false
+    private var slowInRow = 0
+
+    @Volatile
+    private var retryAt = 0L
+
+    // 앱을 켠 뒤 기본 음성으로 넘긴 횟수. 로그로만 쓴다.
+    private val fallbacks = AtomicInteger()
+
+    // 속도는 기기마다 다르므로 모델을 올릴 때 재고, 쓸 때마다 고친다. worker에서만 쓴다.
+    private val pacer = VoicePacer()
 
     val isSupported: Boolean
         get() = BuildConfig.ON_DEVICE_VOICE && Process.is64Bit()
 
-    /** 통화가 시작될 때 모델을 미리 올린다. 바로 돌아온다. */
+    /** 전화를 거는 동안 모델을 미리 올리고 짧게 돌려 속도를 잰다. 바로 돌아온다. */
     fun prepare(context: Context) {
         if (!canSpeak()) return
         val app = context.applicationContext
@@ -86,13 +99,13 @@ object OnDeviceVoice {
 
     /** 통화가 끝나면 부른다. 만드는 중이면 끝난 뒤에 내린다. */
     fun release() {
-        tooSlow = false
+        slowInRow = 0
+        retryAt = 0
         if (!isSupported) return
         worker.execute {
             val loaded = synthesizer ?: return@execute
             synthesizer = null
-            loaded.base.close()
-            loaded.convert.close()
+            loaded.close()
             Log.i(TAG, "released: nativeHeapMb=${nativeHeapMb()}")
         }
     }
@@ -126,41 +139,109 @@ object OnDeviceVoice {
         }
     }
 
-    /** [text]를 [tone]의 목소리로 만든다. 쓸 수 없거나 너무 오래 걸리면 null. */
-    suspend fun synthesize(
+    /**
+     * [text]를 [tone]의 목소리로 만들어 만드는 대로 [play]에 넘긴다. [play]가 false를 돌려주면 멈춘다. 문장마다 끊기지 않을 만큼 모은 뒤 넘긴다.
+     * 다 읽었으면 null, 아니면 기본 음성으로 읽어야 할 남은 글을 돌려준다.
+     * 첫 소리까지 [startLimitMs]보다 오래 걸리면 시작하지 않고, 시작했으면 느려져도 끝까지 이 목소리로 읽는다.
+     */
+    suspend fun speak(
         context: Context,
         text: String,
         tone: FloatArray,
-        timeoutMs: Long = timeoutMs(text)
-    ): FloatArray? {
-        if (!canSpeak()) return null
+        startLimitMs: Long = START_LIMIT_MS,
+        play: (FloatArray) -> Boolean
+    ): String? {
+        if (!canSpeak()) return text.also { countFallback("resting") }
         val app = context.applicationContext
-        val started = SystemClock.elapsedRealtime()
-        val audio = onWorker(timeoutMs) { options ->
+        val speech = Speech(SystemClock.elapsedRealtime(), startLimitMs, play)
+        val sentences = splitSentences(text)
+        var done = 0
+        val finished = onWorker(startLimitMs, speech) { options ->
             val models = load(app) ?: return@onWorker null
-            val ready = SystemClock.elapsedRealtime()
-            val parts = splitSentences(text).mapNotNull { speak(models, it, tone, options) }
-            if (parts.isEmpty()) return@onWorker null
-            VoiceAudio.concat(parts).also {
-                // 속도 확인용. 글은 남기지 않는다.
-                Log.i(
-                    TAG,
-                    "synthesized: chars=${text.length} audioMs=${it.size * 1000L / SAMPLE_RATE} " +
-                        "waitMs=${ready - started} ms=${SystemClock.elapsedRealtime() - ready} nativeHeapMb=${nativeHeapMb()}"
-                )
+            speech.loadedAt = SystemClock.elapsedRealtime()
+            for (sentence in sentences) {
+                if (speech.stopped) break
+                if (!speak(models, sentence, tone, options, speech)) return@onWorker false
+                done++
             }
+            true
         }
-        if (audio == null && SystemClock.elapsedRealtime() - started >= timeoutMs) {
-            tooSlow = true
-            Log.w(TAG, "synthesize timeout: chars=${text.length}")
+        if (finished == true) {
+            slowInRow = 0
+            // 속도 확인용. 글은 남기지 않는다.
+            Log.i(TAG, "spoken: chars=${text.length} ${speech.summary()} nativeHeapMb=${nativeHeapMb()} peakMb=${peakMb()} fallbacks=${fallbacks.get()}")
+            return null
         }
-        return audio
+        if (!speech.started && (finished == false || speech.givenUp)) {
+            if (++slowInRow >= MAX_SLOW_IN_ROW) retryAt = SystemClock.elapsedRealtime() + REST_MS
+            countFallback("slow")
+        } else {
+            countFallback("failed")
+        }
+        // 읽다가 실패한 문장은 중간에 목소리가 바뀌지 않도록 처음부터 다시 읽는다.
+        return sentences.drop(done).joinToString(" ").ifEmpty { null }
     }
 
-    private fun canSpeak() = isSupported && !broken && !tooSlow
+    private fun countFallback(reason: String) {
+        Log.w(TAG, "fallback: reason=$reason count=${fallbacks.incrementAndGet()} peakMb=${peakMb()}")
+    }
 
-    /** 시간이 넘으면 추론을 멈추고 null을 돌려준다. */
-    private suspend fun <T : Any> onWorker(timeoutMs: Long, block: (OrtSession.RunOptions) -> T?): T? {
+    /** 글 하나를 들려주는 동안의 시간과 상태 */
+    private class Speech(val requestedAt: Long, val startLimitMs: Long, private val play: (FloatArray) -> Boolean) {
+        private val state = AtomicInteger(WAITING)
+        val started get() = state.get() == STARTED
+        val givenUp get() = state.get() == GIVEN_UP
+        var stopped = false
+            private set
+        var loadedAt = requestedAt
+        var frontMs = 0L
+        var decodeMs = 0L
+        var convertMs = 0L
+        private var firstMs = 0L
+        private var samples = 0L
+        private var gaps = 0
+        private var gapMs = 0L
+
+        // 넘긴 소리를 다 들려주는 때
+        private var playEnd = 0L
+
+        /** 아직 들려주지 않고 남은 시간 */
+        fun leadMs() = maxOf(0L, playEnd - SystemClock.elapsedRealtime())
+
+        /** 기다리기를 그만둔 뒤면 false */
+        fun start(): Boolean = started || state.compareAndSet(WAITING, STARTED)
+
+        /** 이미 들려주기 시작했으면 false */
+        fun giveUp(): Boolean = state.compareAndSet(WAITING, GIVEN_UP)
+
+        fun emit(audio: FloatArray, inSentence: Boolean) {
+            val now = SystemClock.elapsedRealtime()
+            if (samples == 0L) {
+                firstMs = now - requestedAt
+            } else if (inSentence && now > playEnd) {
+                gaps++
+                gapMs += now - playEnd
+            }
+            playEnd = maxOf(now, playEnd) + audio.size * 1000L / SAMPLE_RATE
+            samples += audio.size
+            // 통화가 끝나 재생이 멈췄으면 더 만들지 않는다.
+            if (!stopped && !play(audio)) stopped = true
+        }
+
+        fun summary() = "audioMs=${samples * 1000 / SAMPLE_RATE} firstMs=$firstMs totalMs=${SystemClock.elapsedRealtime() - requestedAt} " +
+            "waitMs=${loadedAt - requestedAt} frontMs=$frontMs decodeMs=$decodeMs convertMs=$convertMs gaps=$gaps gapMs=$gapMs"
+
+        private companion object {
+            const val WAITING = 0
+            const val STARTED = 1
+            const val GIVEN_UP = 2
+        }
+    }
+
+    private fun canSpeak() = isSupported && !broken && SystemClock.elapsedRealtime() >= retryAt
+
+    /** 시간이 넘으면 추론을 멈추고 null을 돌려준다. [speech]를 들려주기 시작했으면 끝날 때까지 기다린다. */
+    private suspend fun <T : Any> onWorker(timeoutMs: Long, speech: Speech? = null, block: (OrtSession.RunOptions) -> T?): T? {
         val result = CompletableDeferred<T?>()
         val options = OrtSession.RunOptions()
         val lock = Any()
@@ -179,7 +260,9 @@ object OnDeviceVoice {
             }
         }
         try {
-            return withTimeoutOrNull(timeoutMs) { result.await() }
+            withTimeoutOrNull(timeoutMs) { result.join() }
+            if (!result.isCompleted && (speech == null || speech.giveUp())) return null
+            return result.await()
         } finally {
             if (!result.isCompleted) {
                 result.cancel()
@@ -188,40 +271,95 @@ object OnDeviceVoice {
         }
     }
 
-    private fun speak(models: Synthesizer, text: String, tone: FloatArray, options: OrtSession.RunOptions): FloatArray? {
+    /** 문장 하나를 만들어 들려준다. 너무 오래 걸려 시작하지 못하면 false. */
+    private fun speak(models: Synthesizer, text: String, tone: FloatArray, options: OrtSession.RunOptions, speech: Speech): Boolean {
         val phonemes = models.text.phonemes(text).mapNotNull { models.symbols[it] }
-        if (phonemes.isEmpty()) return null
+        if (phonemes.isEmpty()) return true
+        var at = SystemClock.elapsedRealtime()
+        val latent = front(models, phonemes, options)
+        speech.frontMs += SystemClock.elapsedRealtime() - at
+
+        val frames = latent.size / LATENT_SIZE
+        val pieces = pacer.plan(frames)
+        val base = FloatArray(frames * HOP)
+        val held = ArrayList<FloatArray>()
+        var playing = false
+        pieces.forEachIndexed { i, piece ->
+            if (speech.stopped) return true
+            at = SystemClock.elapsedRealtime()
+            if (piece.decodeFrames > 0) decode(models, latent, piece, options).copyInto(base, piece.have * HOP)
+            val decoded = SystemClock.elapsedRealtime()
+            val audio = convert(models, base.copyOfRange(piece.convertFrom * HOP, piece.convertTo * HOP), tone, options)
+            val converted = SystemClock.elapsedRealtime()
+            speech.decodeMs += decoded - at
+            speech.convertMs += converted - decoded
+            pacer.record(piece.decodeFrames, decoded - at, piece.convertFrames, converted - decoded)
+
+            val from = (piece.start - piece.convertFrom) * HOP
+            held += audio.copyOfRange(from, minOf(audio.size, from + (piece.end - piece.start) * HOP))
+            if (!playing) {
+                val heldMs = held.sumOf { it.size } * 1000L / SAMPLE_RATE
+                // 모아 둔 소리와 앞 문장의 남은 소리를 들려주는 동안 나머지를 만들 수 있으면 시작한다.
+                val needMs = pacer.startDelayMs(pieces.drop(i + 1)) - heldMs - speech.leadMs()
+                if (needMs > 0) {
+                    val waited = converted - speech.requestedAt
+                    if (!speech.started && waited + needMs > speech.startLimitMs) return false
+                    return@forEachIndexed
+                }
+                if (!speech.start()) return false
+            }
+            held.forEach { speech.emit(it, inSentence = playing).also { playing = true } }
+            held.clear()
+        }
+        return true
+    }
+
+    /** 글을 기본 음성의 잠재값으로 바꾼다. 소리의 길이는 여기서 정해진다. */
+    private fun front(models: Synthesizer, phonemes: List<Long>, options: OrtSession.RunOptions): FloatArray {
         val ids = interleave(listOf(0L) + phonemes + 0L)
         val tones = interleave(List(phonemes.size + 2) { KOREAN_TONE })
         val shape = longArrayOf(1, ids.size.toLong())
-        val base = tensors(
+        return tensors(
             "x" to OnnxTensor.createTensor(environment, LongBuffer.wrap(ids), shape),
             "tone" to OnnxTensor.createTensor(environment, LongBuffer.wrap(tones), shape),
             "noise" to scalar(NOISE), "length" to scalar(1f), "noisew" to scalar(NOISE_W)
-        ) { models.base.run(it, options).use { out -> (out[0] as OnnxTensor).floatBuffer.toArray() } }
-        return convert(models, VoiceAudio.resample(base, BASE_SAMPLE_RATE, SAMPLE_RATE), tone, options)
+        ) { run(models.front, it, options) }
+    }
+
+    /** 잠재값에서 기본 음성을 만들어 [VoicePacer.Piece.have]부터 [VoicePacer.Piece.convertTo]까지 돌려준다. */
+    private fun decode(models: Synthesizer, latent: FloatArray, piece: VoicePacer.Piece, options: OrtSession.RunOptions): FloatArray {
+        val frames = latent.size / LATENT_SIZE
+        val size = piece.decodeTo - piece.decodeFrom
+        val part = FloatArray(LATENT_SIZE * size)
+        repeat(LATENT_SIZE) { c -> latent.copyInto(part, c * size, c * frames + piece.decodeFrom, c * frames + piece.decodeTo) }
+        val wav = tensors(
+            "z" to OnnxTensor.createTensor(environment, FloatBuffer.wrap(part), longArrayOf(1, LATENT_SIZE.toLong(), size.toLong()))
+        ) { run(models.decoder, it, options) }
+        check(wav.size == size * BASE_HOP)
+        return VoiceAudio.resample(wav, BASE_SAMPLE_RATE, SAMPLE_RATE)
+            .copyOfRange((piece.have - piece.decodeFrom) * HOP, (piece.convertTo - piece.decodeFrom) * HOP)
     }
 
     private fun convert(models: Synthesizer, audio: FloatArray, tone: FloatArray, options: OrtSession.RunOptions): FloatArray {
-        val size = audio.size / HOP * HOP
-        val parts = ArrayList<FloatArray>()
-        var start = 0
-        while (start < size) {
-            // 마지막 조각이 아주 짧게 남지 않게 한다.
-            val end = if (size - start < CHUNK * 3 / 2) size else start + CHUNK
-            val from = maxOf(0, start - CONTEXT)
-            val part = audio.copyOfRange(from, minOf(audio.size, end + CONTEXT))
-            val toneShape = longArrayOf(1, TONE_SIZE.toLong(), 1)
-            val out = tensors(
-                "wav" to OnnxTensor.createTensor(environment, FloatBuffer.wrap(part), longArrayOf(1, part.size.toLong())),
-                "src" to OnnxTensor.createTensor(environment, FloatBuffer.wrap(models.sourceTone), toneShape),
-                "tgt" to OnnxTensor.createTensor(environment, FloatBuffer.wrap(tone), toneShape),
-                "tau" to scalar(TAU)
-            ) { models.convert.run(it, options).use { r -> (r[0] as OnnxTensor).floatBuffer.toArray() } }
-            parts += out.copyOfRange(start - from, minOf(out.size, end - from))
-            start = end
+        val toneShape = longArrayOf(1, TONE_SIZE.toLong(), 1)
+        return tensors(
+            "wav" to OnnxTensor.createTensor(environment, FloatBuffer.wrap(audio), longArrayOf(1, audio.size.toLong())),
+            "src" to OnnxTensor.createTensor(environment, FloatBuffer.wrap(models.sourceTone), toneShape),
+            "tgt" to OnnxTensor.createTensor(environment, FloatBuffer.wrap(tone), toneShape),
+            "tau" to scalar(TAU)
+        ) { run(models.convert, it, options) }
+    }
+
+    private fun run(session: OrtSession, inputs: Map<String, OnnxTensor>, options: OrtSession.RunOptions): FloatArray =
+        session.run(inputs, options).use { (it[0] as OnnxTensor).floatBuffer.toArray() }
+
+    /** 들려주지 않고 짧게 돌려 첫 실행이 느린 것을 미리 겪고, 만드는 속도를 잰다. */
+    private fun warmUp(models: Synthesizer) {
+        OrtSession.RunOptions().use { options ->
+            val speech = Speech(SystemClock.elapsedRealtime(), Long.MAX_VALUE / 2) { true }
+            speak(models, WARM_UP_TEXT, models.sourceTone, options, speech)
+            Log.i(TAG, "warmed up: ${speech.summary()}")
         }
-        return VoiceAudio.concat(parts)
     }
 
     private fun load(context: Context): Synthesizer? {
@@ -235,20 +373,22 @@ object OnDeviceVoice {
             return null
         }
         val started = SystemClock.elapsedRealtime()
-        var base: OrtSession? = null
+        val opened = ArrayList<OrtSession>()
         return try {
             val symbols = context.assets.open("$DIR/symbols.txt").bufferedReader().useLines { lines ->
                 lines.filter { it.isNotEmpty() }.associate { it.substringBefore('\t') to it.substringAfter('\t').toLong() }
             }
             val sourceTone = context.assets.open("$DIR/base_tone.bin").use { it.readBytes() }.toFloats()
             val text = KoreanSpeechText.load(context)
-            base = session(context, BASE)
-            Synthesizer(base, session(context, CONVERT), text, symbols, sourceTone).also {
+            listOf(FRONT, DECODER, CONVERT).forEach { opened += session(context, it) }
+            Synthesizer(opened[0], opened[1], opened[2], text, symbols, sourceTone).also {
+                val loadedMs = SystemClock.elapsedRealtime() - started
+                warmUp(it)
                 synthesizer = it
-                Log.i(TAG, "loaded: ms=${SystemClock.elapsedRealtime() - started} nativeHeapMb=${nativeHeapMb()}")
+                Log.i(TAG, "loaded: ms=$loadedMs nativeHeapMb=${nativeHeapMb()}")
             }
         } catch (e: Throwable) {
-            base?.close()
+            opened.forEach { it.close() }
             broken = true
             Log.w(TAG, "load failed: ${e.javaClass.simpleName}")
             null
@@ -327,12 +467,23 @@ object OnDeviceVoice {
     internal fun ByteArray.toFloats(): FloatArray =
         ByteBuffer.wrap(this).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().let { buffer -> FloatArray(buffer.remaining()).also { buffer.get(it) } }
 
-    internal fun timeoutMs(text: String): Long = (6_000L + text.length * 150L).coerceAtMost(20_000L)
-
     private fun nativeHeapMb() = Debug.getNativeHeapAllocatedSize() shr 20
+
+    /** 앱을 켠 뒤 가장 많이 쓴 메모리. 받아쓰기와 통화가 쓴 것도 들어 있다. */
+    private fun peakMb(): Long = runCatching {
+        File("/proc/self/status").useLines { lines ->
+            lines.first { it.startsWith("VmHWM") }.filter(Char::isDigit).toLong() / 1024
+        }
+    }.getOrDefault(-1)
 
     private const val MAX_PART = 60
     private const val KOREAN_TONE = 11L
+    private const val WARM_UP_TEXT = "안녕하세요."
+
+    // 이보다 오래 조용하면 상대방이 전화가 끊긴 줄 알 수 있어 기본 음성으로 읽는다.
+    private const val START_LIMIT_MS = 10_000L
+    private const val MAX_SLOW_IN_ROW = 2
+    private const val REST_MS = 60_000L
     private const val ENROLL_TIMEOUT_MS = 30_000L
     private const val REQUIRED_FREE_BYTES = 900L * 1024 * 1024
 }

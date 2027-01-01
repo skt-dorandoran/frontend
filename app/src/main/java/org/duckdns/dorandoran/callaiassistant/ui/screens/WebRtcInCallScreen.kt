@@ -87,10 +87,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -381,9 +379,8 @@ fun WebRtcInCallScreen(
             val contextSafe = context.applicationContext
             val audioManagerSafe = audioManager
             coroutineScope.launch {
-                val wavFile = VoiceCloneTts.synthesize(contextSafe, textToSend)
-                if (wavFile != null) {
-                    withContext(Dispatchers.IO) { SherpaOnnxTtsManager.playWavFile(wavFile, audioManagerSafe) }
+                val rest = VoiceCloneTts.speak(contextSafe, textToSend, audioManagerSafe)
+                if (rest == null) {
                     onDone()
                 } else {
                     messageTts = TtsManager.initializeForCall(
@@ -392,7 +389,7 @@ fun WebRtcInCallScreen(
                             messageTts = tts
                             TtsManager.speak(
                                 tts = tts,
-                                text = textToSend,
+                                text = rest,
                                 audioManager = audioManagerSafe,
                                 onDone = onDone
                             )
@@ -486,17 +483,15 @@ fun WebRtcInCallScreen(
                 val contextSafe = context.applicationContext
                 val audioManagerSafe = audioManager
                 coroutineScope.launch {
-                    val wavFile = VoiceCloneTts.synthesize(contextSafe, introPromptText)
-                    if (wavFile != null) {
-                        withContext(Dispatchers.IO) { SherpaOnnxTtsManager.playWavFile(wavFile, audioManagerSafe) }
-                    } else {
+                    val rest = VoiceCloneTts.speak(contextSafe, introPromptText, audioManagerSafe)
+                    if (rest != null) {
                         messageTts = TtsManager.initializeForCall(
                             context = contextSafe,
                             onReady = { tts ->
                                 messageTts = tts
                                 TtsManager.speak(
                                     tts = tts,
-                                    text = introPromptText,
+                                    text = rest,
                                     audioManager = audioManagerSafe,
                                 )
                             }

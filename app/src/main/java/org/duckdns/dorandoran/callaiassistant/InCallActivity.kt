@@ -37,9 +37,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.duckdns.dorandoran.callaiassistant.data.CallLogRepository
 import org.duckdns.dorandoran.callaiassistant.tts.TtsManager
 import org.duckdns.dorandoran.callaiassistant.tts.SherpaOnnxTtsManager
@@ -766,13 +764,8 @@ private fun InCallContent(onFinish: () -> Unit) {
             if (useVoiceClone) {
                 { text: String ->
                     coroutineScope.launch {
-                        VoiceCloneTts.synthesize(context.applicationContext, text).let { wavFile ->
-                            if (wavFile != null) {
-                                withContext(Dispatchers.IO) { SherpaOnnxTtsManager.playWavFile(wavFile, audioManager) }
-                            } else {
-                                SherpaOnnxTtsManager.speak(text, audioManager)
-                            }
-                        }
+                        VoiceCloneTts.speak(context.applicationContext, text, audioManager)
+                            ?.let { SherpaOnnxTtsManager.speak(it, audioManager) }
                     }
                 }
             } else {
