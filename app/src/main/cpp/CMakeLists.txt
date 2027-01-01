@@ -21,3 +21,7 @@ target_link_libraries(audio_mixer
     ${log-lib}
     ${android-lib}
 )
+
+# 음성 클론 모델 실행. libonnxruntime.so는 실행할 때 연다.
+add_library(onnx_model SHARED onnx_model_jni.cpp)
+target_link_libraries(onnx_model dl)

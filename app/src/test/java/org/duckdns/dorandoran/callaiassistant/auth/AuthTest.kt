@@ -8,9 +8,6 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.duckdns.dorandoran.callaiassistant.stt.RealtimeTranscribeWsClient
 import org.duckdns.dorandoran.callaiassistant.ui.screens.accessCodeError
-import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneApi
-import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTtsApi
-import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceNotOwnedException
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -240,19 +237,6 @@ class AuthTest {
         backend.enqueue(MockResponse().setResponseCode(503))
         get(client(auth), url(backend) + "/api/v1/call/ice-servers")
         assertNull(auth.notice.value)
-    }
-
-    @Test
-    fun voiceModelOfAnotherDevice_isReportedAsNotOwned() {
-        val client = client(registered())
-        repeat(2) { backend.enqueue(MockResponse().setResponseCode(403)) }
-        assertThrows(VoiceNotOwnedException::class.java) {
-            VoiceCloneTtsApi.requestWav(JSONObject(), client, url(backend))
-        }
-        assertEquals(
-            VoiceCloneApi.DeleteResult.NOT_OWNER,
-            VoiceCloneApi.deleteVoiceClone("voice", client, url(backend))
-        )
     }
 
     @Test

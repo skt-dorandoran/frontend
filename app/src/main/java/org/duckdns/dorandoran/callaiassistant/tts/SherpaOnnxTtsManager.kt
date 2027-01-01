@@ -5,6 +5,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
+import android.os.SystemClock
 import android.util.Log
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
@@ -13,13 +14,13 @@ import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.duckdns.dorandoran.callaiassistant.webrtc.CustomAudioDeviceModule
 import java.io.File
 import java.io.FileOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /**
  * sherpa-onnx 기반 Espeak TTS 관리
@@ -44,12 +45,6 @@ object SherpaOnnxTtsManager {
     private var currentAudioTrack: AudioTrack? = null
     
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-    private data class WavAudioData(
-        val pcmData: ByteArray,
-        val sampleRate: Int,
-        val channels: Int
-    )
 
     /**
      * Espeak TTS 초기화
@@ -291,152 +286,82 @@ object SherpaOnnxTtsManager {
     }
 
     /**
-     * WAV 파일을 AudioTrack으로 재생 (음성 클론 TTS용)
+     * 만드는 대로 들어오는 소리를 이어서 재생하고 상대방에게도 보낸다. [pieces]가 닫히고 다 재생하면 돌아온다.
+     * 그사이 다른 글을 읽거나 통화가 끝나면 남은 소리를 버리고 바로 돌아온다.
      */
-    fun playWavFile(wavFile: File, audioManager: AudioManager, onDone: (() -> Unit)? = null) {
+    suspend fun playStream(
+        first: FloatArray,
+        pieces: ReceiveChannel<FloatArray>,
+        sampleRate: Int,
+        audioManager: AudioManager
+    ) = withContext(Dispatchers.IO) {
+        val remote = CustomAudioDeviceModule.openTtsStream(sampleRate)
+        var track: AudioTrack? = null
         try {
-            val wavAudio = parseWavAudioData(wavFile) ?: run {
-                Log.e(TAG, "WAV 파싱 실패: ${wavFile.absolutePath}")
-                onDone?.invoke()
-                try { wavFile.delete() } catch (_: Exception) {}
-                return
-            }
-            val pcmData = wavAudio.pcmData
-            val sampleRate = wavAudio.sampleRate
-            val channels = wavAudio.channels
-            val channelConfig = if (channels == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
-            val audioFormat = AudioFormat.ENCODING_PCM_16BIT
-            val minBufferSize = AudioTrack.getMinBufferSize(sampleRate, channelConfig, audioFormat)
-
-            // 상대방에게 전달되도록 WebRTC TTS 주입 큐에도 동일 PCM을 넣는다.
-            CustomAudioDeviceModule.injectTtsPcm(
-                samples = pcm16ToFloatMono(pcmData, channels),
-                sampleRate = sampleRate
-            )
-
             val audioTrack = AudioTrack(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build(),
                 AudioFormat.Builder()
-                    .setEncoding(audioFormat)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setSampleRate(sampleRate)
-                    .setChannelMask(channelConfig)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                     .build(),
-                minBufferSize,
+                AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT),
                 AudioTrack.MODE_STREAM,
                 audioManager.generateAudioSessionId()
             )
-            synchronized(this) {
+            track = audioTrack
+            synchronized(this@SherpaOnnxTtsManager) {
                 currentAudioTrack?.stop()
                 currentAudioTrack?.release()
                 currentAudioTrack = audioTrack
             }
-            val bytesPerFrame = 2 * channels
-            val totalFrames = (pcmData.size / bytesPerFrame).coerceAtLeast(1)
-            audioTrack.setNotificationMarkerPosition(totalFrames)
-            audioTrack.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
-                override fun onMarkerReached(track: AudioTrack?) {
-                    onDone?.invoke()
-                    audioTrack.stop()
-                    audioTrack.release()
-                    synchronized(this@SherpaOnnxTtsManager) {
-                        if (currentAudioTrack == audioTrack) currentAudioTrack = null
-                    }
-                    try { wavFile.delete() } catch (_: Exception) {}
-                }
-                override fun onPeriodicNotification(track: AudioTrack?) {}
-            })
             audioTrack.play()
-            var offset = 0
-            while (offset < pcmData.size) {
-                val written = audioTrack.write(pcmData, offset, pcmData.size - offset)
-                if (written <= 0) {
-                    Log.e(TAG, "WAV AudioTrack write error: $written, offset=$offset/${pcmData.size}")
-                    break
-                }
-                offset += written
+            var total = 0
+            var piece: FloatArray? = first
+            while (piece != null) {
+                if (currentAudioTrack !== audioTrack) return@withContext
+                remote.trySend(piece)
+                total += write(audioTrack, piece) ?: return@withContext
+                piece = pieces.receiveCatching().getOrNull()
             }
-            Log.d(TAG, "WAV AudioTrack wrote $offset/${pcmData.size} bytes, frames=$totalFrames, channels=$channels")
-            if (offset < pcmData.size) {
-                onDone?.invoke()
-                audioTrack.stop()
-                audioTrack.release()
-                synchronized(this@SherpaOnnxTtsManager) {
-                    if (currentAudioTrack == audioTrack) currentAudioTrack = null
-                }
-                try { wavFile.delete() } catch (_: Exception) {}
+            // stop을 불러도 이미 넣은 소리는 끝까지 나온다.
+            audioTrack.stop()
+            val deadline = SystemClock.elapsedRealtime() + audioTrack.bufferSizeInFrames * 1000L / sampleRate + 500
+            while (currentAudioTrack === audioTrack && audioTrack.playbackHeadPosition in 1 until total &&
+                SystemClock.elapsedRealtime() < deadline
+            ) {
+                delay(20)
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "WAV 파일 재생 오류", e)
-            onDone?.invoke()
-            try { wavFile.delete() } catch (_: Exception) {}
+        } catch (e: IllegalStateException) {
+            // 통화가 끝나 다른 곳에서 먼저 닫은 경우
+            Log.w(TAG, "stream playback stopped: ${e.javaClass.simpleName}")
+        } catch (e: IllegalArgumentException) {
+            Log.e(TAG, "stream playback failed", e)
+        } finally {
+            remote.close()
+            synchronized(this@SherpaOnnxTtsManager) {
+                // 다른 글이 먼저 닫았으면 다시 닫지 않는다.
+                if (currentAudioTrack === track) {
+                    currentAudioTrack = null
+                    track?.release()
+                }
+            }
         }
     }
 
-    private fun parseWavAudioData(wavFile: File): WavAudioData? {
-        val wavBytes = wavFile.readBytes()
-        if (wavBytes.size < 44) return null
-        if (!(wavBytes[0] == 'R'.code.toByte() && wavBytes[1] == 'I'.code.toByte() &&
-                    wavBytes[2] == 'F'.code.toByte() && wavBytes[3] == 'F'.code.toByte())) return null
-        if (!(wavBytes[8] == 'W'.code.toByte() && wavBytes[9] == 'A'.code.toByte() &&
-                    wavBytes[10] == 'V'.code.toByte() && wavBytes[11] == 'E'.code.toByte())) return null
-
-        var offset = 12
-        var sampleRate = 16000
-        var channels = 1
-        var bitsPerSample = 16
-        var dataStart = -1
-        var dataSize = 0
-
-        while (offset + 8 <= wavBytes.size) {
-            val chunkId = String(wavBytes, offset, 4)
-            val chunkSize = ByteBuffer.wrap(wavBytes, offset + 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
-            val chunkDataStart = offset + 8
-            if (chunkDataStart + chunkSize > wavBytes.size) break
-            when (chunkId) {
-                "fmt " -> {
-                    if (chunkSize >= 16) {
-                        val fmt = ByteBuffer.wrap(wavBytes, chunkDataStart, chunkSize).order(ByteOrder.LITTLE_ENDIAN)
-                        val audioFormat = fmt.short.toInt() and 0xFFFF
-                        channels = fmt.short.toInt() and 0xFFFF
-                        sampleRate = fmt.int
-                        fmt.int // byteRate
-                        fmt.short // blockAlign
-                        bitsPerSample = fmt.short.toInt() and 0xFFFF
-                        if (audioFormat != 1) return null // PCM만 지원
-                    }
-                }
-                "data" -> {
-                    dataStart = chunkDataStart
-                    dataSize = chunkSize
-                    break
-                }
-            }
-            offset = chunkDataStart + chunkSize + (chunkSize % 2)
+    /** 넣은 샘플 수. 재생이 멈췄으면 null */
+    private fun write(track: AudioTrack, samples: FloatArray): Int? {
+        val pcm = ShortArray(samples.size) { (samples[it] * Short.MAX_VALUE).toInt().coerceIn(-32768, 32767).toShort() }
+        var offset = 0
+        while (offset < pcm.size) {
+            val written = track.write(pcm, offset, pcm.size - offset)
+            if (written <= 0) return null
+            offset += written
         }
-
-        if (dataStart < 0 || bitsPerSample != 16 || channels < 1) return null
-        val pcm = wavBytes.copyOfRange(dataStart, dataStart + dataSize)
-        return WavAudioData(pcmData = pcm, sampleRate = sampleRate, channels = channels)
-    }
-
-    private fun pcm16ToFloatMono(pcmData: ByteArray, channels: Int): FloatArray {
-        val shortBuffer = ByteBuffer.wrap(pcmData).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-        val shortSamples = ShortArray(shortBuffer.remaining())
-        shortBuffer.get(shortSamples)
-        if (channels <= 1) {
-            return FloatArray(shortSamples.size) { i -> shortSamples[i] / Short.MAX_VALUE.toFloat() }
-        }
-        val frameCount = shortSamples.size / channels
-        return FloatArray(frameCount) { i ->
-            var sum = 0
-            for (ch in 0 until channels) {
-                sum += shortSamples[i * channels + ch].toInt()
-            }
-            (sum / channels) / Short.MAX_VALUE.toFloat()
-        }
+        return offset
     }
 
     /** 복사가 중간에 끊겨도 깨진 파일이 남지 않도록 임시 파일에 쓴 뒤 이름을 바꾼다. */

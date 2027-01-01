@@ -37,14 +37,12 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.duckdns.dorandoran.callaiassistant.data.CallLogRepository
 import org.duckdns.dorandoran.callaiassistant.tts.TtsManager
 import org.duckdns.dorandoran.callaiassistant.tts.SherpaOnnxTtsManager
-import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore
-import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTtsApi
+import org.duckdns.dorandoran.callaiassistant.voiceclone.OnDeviceVoice
+import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTts
 import org.duckdns.dorandoran.callaiassistant.CallAudioHelper
 import org.duckdns.dorandoran.callaiassistant.InCallManager
 import org.duckdns.dorandoran.callaiassistant.ui.screens.CallState
@@ -667,8 +665,7 @@ private fun formatDisplayNumber(number: String): String {
 private fun InCallContent(onFinish: () -> Unit) {
     val context = LocalContext.current
     val contactsVersion = rememberContactsVersion(context)
-    val voiceId = VoiceCloneStore.getVoiceId(context)
-    val isVoiceCloneEnabled = SettingsStore.isVoiceCloneEnabled(context)
+    val useVoiceClone = remember { VoiceCloneTts.isReady(context) }
     val coroutineScope = rememberCoroutineScope()
     val call = remember { InCallManager.getPrimaryCall() }
     var contactName by remember { mutableStateOf<String?>(null) }
@@ -726,19 +723,16 @@ private fun InCallContent(onFinish: () -> Unit) {
     LaunchedEffect(callState) {
         if (callState == CallState.ACTIVE) {
             CallAudioHelper.setCallAudioMode(audioManager)
-            if (voiceId.isNullOrBlank()) {
-                if (tts == null) {
-                    tts = TtsManager.initializeForCall(
-                        context = context,
-                        onReady = { t ->
-                            tts = t
-                            ttsReady = true
-                        }
-                    )
-                }
-            } else {
-                // 음성 클론 모델이 있으면 내장 TTS 미사용, SherpaOnnxTtsManager만 사용
-                ttsReady = true
+            VoiceCloneTts.prepare(context)
+            // 음성 클론이 실패하면 기본 목소리로 읽으므로 함께 준비한다.
+            if (tts == null) {
+                tts = TtsManager.initializeForCall(
+                    context = context,
+                    onReady = { t ->
+                        tts = t
+                        ttsReady = true
+                    }
+                )
             }
         }
     }
@@ -746,6 +740,7 @@ private fun InCallContent(onFinish: () -> Unit) {
     DisposableEffect(Unit) {
         onDispose {
             TtsManager.shutdown(tts)
+            OnDeviceVoice.release()
             CallAudioHelper.restoreAudioMode(audioManager)
         }
     }
@@ -766,26 +761,11 @@ private fun InCallContent(onFinish: () -> Unit) {
         callDurationSeconds = callDuration,
         onAnswerCall = { InCallManager.answer(call) },
         onSpeakText = if (ttsReady) {
-            if (isVoiceCloneEnabled && !voiceId.isNullOrBlank()) {
+            if (useVoiceClone) {
                 { text: String ->
-                    val callIdStr = "call_${System.currentTimeMillis()}"
-                    val contextSafe = context.applicationContext
                     coroutineScope.launch {
-                        VoiceCloneTtsApi.synthesizeVoiceClone(
-                            callId = callIdStr,
-                            text = text,
-                            voiceId = voiceId,
-                            sourceType = "ai_response",
-                            context = contextSafe
-                        ).let { wavFile ->
-                            if (wavFile != null && wavFile.exists()) {
-                                android.util.Log.d("VoiceCloneTTS", "음성 클론 TTS 합성 성공")
-                                withContext(Dispatchers.IO) { SherpaOnnxTtsManager.playWavFile(wavFile, audioManager) }
-                            } else {
-                                android.util.Log.w("VoiceCloneTTS", "음성 클론 TTS 합성 실패, 내장 TTS로 대체")
-                                SherpaOnnxTtsManager.speak(text, audioManager)
-                            }
-                        }
+                        VoiceCloneTts.speak(context.applicationContext, text, audioManager)
+                            ?.let { SherpaOnnxTtsManager.speak(it, audioManager) }
                     }
                 }
             } else {

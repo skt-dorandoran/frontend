@@ -87,10 +87,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -139,7 +137,7 @@ import org.duckdns.dorandoran.callaiassistant.util.formatPhoneNumberByRule
 import org.duckdns.dorandoran.callaiassistant.util.rememberContactsVersion
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.duckdns.dorandoran.callaiassistant.R
-import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTtsApi
+import org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneTts
 // --- 파일 최상위에 선언: 말풍선 컴포저블 ---
 @Composable
 public fun MyMessageBubble(
@@ -266,8 +264,7 @@ fun WebRtcInCallScreen(
     // 음성 클론 TTS 분기용 상태
     val authNotice by ApiClient.auth.notice.collectAsState()
     val aiNotice = if (isReconnecting) AiNotice.RECONNECTING else authNotice
-    val voiceId = remember { org.duckdns.dorandoran.callaiassistant.voiceclone.VoiceCloneStore.getVoiceId(context) }
-    val isVoiceCloneEnabled = remember { org.duckdns.dorandoran.callaiassistant.SettingsStore.isVoiceCloneEnabled(context) }
+    val useVoiceClone = remember { VoiceCloneTts.isReady(context) }
     val introPromptEnabled = SettingsStore.isCallIntroPromptEnabled(context)
     var isSilenceInterventionTtsEnabled by remember {
         mutableStateOf(SettingsStore.isSilenceInterventionTtsEnabled(context))
@@ -376,34 +373,23 @@ fun WebRtcInCallScreen(
 
     fun speakTextWithTts(
         textToSend: String,
-        sourceType: String = "ai_response",
         onDone: () -> Unit
     ) {
-        if (isVoiceCloneEnabled && !voiceId.isNullOrBlank()) {
-            val callIdStr = "call_${System.currentTimeMillis()}"
+        if (useVoiceClone) {
             val contextSafe = context.applicationContext
             val audioManagerSafe = audioManager
             coroutineScope.launch {
-                val wavFile = VoiceCloneTtsApi.synthesizeVoiceClone(
-                    callId = callIdStr,
-                    text = textToSend,
-                    voiceId = voiceId,
-                    sourceType = sourceType,
-                    context = contextSafe
-                )
-                if (wavFile != null && wavFile.exists()) {
-                    android.util.Log.d("VoiceCloneTTS", "[WebRtcInCallScreen] 음성 클론 TTS 합성 성공")
-                    withContext(Dispatchers.IO) { SherpaOnnxTtsManager.playWavFile(wavFile, audioManagerSafe) }
+                val rest = VoiceCloneTts.speak(contextSafe, textToSend, audioManagerSafe)
+                if (rest == null) {
                     onDone()
                 } else {
-                    android.util.Log.w("VoiceCloneTTS", "[WebRtcInCallScreen] 음성 클론 TTS 합성 실패, 내장 TTS로 대체")
                     messageTts = TtsManager.initializeForCall(
                         context = contextSafe,
                         onReady = { tts ->
                             messageTts = tts
                             TtsManager.speak(
                                 tts = tts,
-                                text = textToSend,
+                                text = rest,
                                 audioManager = audioManagerSafe,
                                 onDone = onDone
                             )
@@ -447,6 +433,7 @@ fun WebRtcInCallScreen(
             isSpeakerphoneOn = false
             onSpeakerphoneToggle(false)
             hasAppliedInitialSpeakerphoneOff = true
+            VoiceCloneTts.prepare(context)
         } else if (connectionState == WebRtcConnectionState.DISCONNECTED) {
             hasAppliedInitialSpeakerphoneOff = false
         }
@@ -491,32 +478,20 @@ fun WebRtcInCallScreen(
             if (introPromptText.isNotBlank()) {
                 viewModel.sendMessage(introPromptText)
             }
-            if (isVoiceCloneEnabled && !voiceId.isNullOrBlank()) {
+            if (useVoiceClone) {
                 // 음성 클론 TTS 분기
-                val callIdStr = "call_${System.currentTimeMillis()}"
                 val contextSafe = context.applicationContext
                 val audioManagerSafe = audioManager
                 coroutineScope.launch {
-                    val wavFile = VoiceCloneTtsApi.synthesizeVoiceClone(
-                        callId = callIdStr,
-                        text = introPromptText,
-                        voiceId = voiceId,
-                        // sourceType = "intro_prompt",
-                        sourceType = "ai_response",
-                        context = contextSafe
-                    )
-                    if (wavFile != null && wavFile.exists()) {
-                        android.util.Log.d("VoiceCloneTTS", "[WebRtcInCallScreen] 안내멘트 음성 클론 TTS 합성 성공")
-                        withContext(Dispatchers.IO) { SherpaOnnxTtsManager.playWavFile(wavFile, audioManagerSafe) }
-                    } else {
-                        android.util.Log.w("VoiceCloneTTS", "[WebRtcInCallScreen] 안내멘트 음성 클론 TTS 합성 실패, 내장 TTS로 대체")
+                    val rest = VoiceCloneTts.speak(contextSafe, introPromptText, audioManagerSafe)
+                    if (rest != null) {
                         messageTts = TtsManager.initializeForCall(
                             context = contextSafe,
                             onReady = { tts ->
                                 messageTts = tts
                                 TtsManager.speak(
                                     tts = tts,
-                                    text = introPromptText,
+                                    text = rest,
                                     audioManager = audioManagerSafe,
                                 )
                             }
@@ -593,10 +568,7 @@ fun WebRtcInCallScreen(
                 text,
                 origin = org.duckdns.dorandoran.callaiassistant.ui.viewmodel.MessageOrigin.SILENCE_INTERVENTION
             )
-            speakTextWithTts(
-                textToSend = text,
-                sourceType = "crisis_intervention"
-            ) {
+            speakTextWithTts(textToSend = text) {
                 webRtcManager.markInterventionPlaybackFinished()
             }
             delay(8000)

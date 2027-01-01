@@ -9,6 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.SendChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -46,6 +48,38 @@ class CustomAudioDeviceModule private constructor(
          * TTS PCM 데이터 주입 (Float를 Short로 변환 후 큐에 전달)
          */
         fun injectTtsPcm(samples: FloatArray, sampleRate: Int) {
+            replaceTtsInjection { pushTtsPcm(samples, sampleRate) }
+        }
+
+        /**
+         * 만드는 대로 이어서 보낼 때 쓴다. 다 넣으면 닫는다.
+         * 그사이 다른 TTS를 읽거나 큐를 비우면 남은 조각은 버린다.
+         */
+        fun openTtsStream(sampleRate: Int): SendChannel<FloatArray> {
+            val pieces = Channel<FloatArray>(Channel.UNLIMITED)
+            replaceTtsInjection {
+                for (samples in pieces) pushTtsPcm(samples, sampleRate)
+            }.invokeOnCompletion { pieces.cancel() }
+            return pieces
+        }
+
+        private fun replaceTtsInjection(inject: suspend CoroutineScope.() -> Unit): Job =
+            synchronized(ttsQueueLock) {
+                val previousJob = ttsInjectJob
+                ttsInjectScope.launch {
+                    if (previousJob != null && previousJob.isActive) {
+                        previousJob.cancelAndJoin()
+                    }
+                    // 새 TTS가 시작되면 이전 잔여 큐는 비워 꼬임을 방지한다.
+                    synchronized(ttsQueueLock) {
+                        ensureActive()
+                        TtsMixerState.ring.clear()
+                    }
+                    inject()
+                }.also { ttsInjectJob = it }
+            }
+
+        private suspend fun CoroutineScope.pushTtsPcm(samples: FloatArray, sampleRate: Int) {
             val ttsGain = 1.35f
             // Float → Short 변환
             val shortSamples = ShortArray(samples.size) { i ->
@@ -78,57 +112,31 @@ class CustomAudioDeviceModule private constructor(
                 expanded
             }
 
-            synchronized(ttsQueueLock) {
-                val previousJob = ttsInjectJob
-                ttsInjectJob = launchTtsInjection(previousJob, channelMatched, sampleRate, targetSampleRate, targetChannelCount)
-            }
-        }
+            // 20ms씩 넣고 250ms보다 많이 쌓이면 기다린다. 보내는 속도보다 늦게 넣으면 소리가 끊긴다.
+            val chunkSamples = ((targetSampleRate * targetChannelCount) / 50).coerceAtLeast(1) // 20ms
+            val maxBufferedSamples = ((targetSampleRate * targetChannelCount) / 4).coerceAtLeast(chunkSamples) // 250ms
 
-        private fun launchTtsInjection(
-            previousJob: Job?,
-            channelMatched: ShortArray,
-            sampleRate: Int,
-            targetSampleRate: Int,
-            targetChannelCount: Int
-        ): Job =
-            ttsInjectScope.launch {
-                if (previousJob != null && previousJob.isActive) {
-                    previousJob.cancelAndJoin()
+            var offset = 0
+            while (offset < channelMatched.size) {
+                while (TtsMixerState.ring.available > maxBufferedSamples) {
+                    delay(5)
                 }
-                // 새 TTS가 시작되면 이전 잔여 큐는 비워 꼬임을 방지한다.
+                val len = minOf(chunkSamples, channelMatched.size - offset)
+                val chunk = channelMatched.copyOfRange(offset, offset + len)
                 synchronized(ttsQueueLock) {
                     ensureActive()
-                    TtsMixerState.ring.clear()
+                    TtsMixerState.ring.push(chunk)
                 }
-
-                // Push in paced 20ms chunks to avoid queue overflow/drop.
-                val chunkSamples = ((targetSampleRate * targetChannelCount) / 50).coerceAtLeast(1) // 20ms
-                val maxBufferedSamples = ((targetSampleRate * targetChannelCount) / 4).coerceAtLeast(chunkSamples) // 250ms
-
-                var offset = 0
-                var pushed = 0
-                while (offset < channelMatched.size) {
-                    while (TtsMixerState.ring.available > maxBufferedSamples) {
-                        delay(5)
-                    }
-                    val len = minOf(chunkSamples, channelMatched.size - offset)
-                    val chunk = channelMatched.copyOfRange(offset, offset + len)
-                    synchronized(ttsQueueLock) {
-                        ensureActive()
-                        TtsMixerState.ring.push(chunk)
-                    }
-                    offset += len
-                    pushed += len
-                    delay(20)
-                }
-
-                Log.d(
-                    TAG,
-                    "✅ TTS PCM streamed: $pushed/${channelMatched.size} samples @${targetSampleRate}Hz ch=$targetChannelCount " +
-                        "(source=$sampleRate Hz, queue=${TtsMixerState.ring.available})"
-                )
+                offset += len
             }
-        
+
+            Log.d(
+                TAG,
+                "✅ TTS PCM streamed: $offset/${channelMatched.size} samples @${targetSampleRate}Hz ch=$targetChannelCount " +
+                    "(source=$sampleRate Hz, queue=${TtsMixerState.ring.available})"
+            )
+        }
+
         /**
          * 간단한 리샘플링 (Linear interpolation)
          */
