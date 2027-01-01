@@ -9,19 +9,19 @@ class TokenKeeper(private val auth: AuthRepository, private val executor: Schedu
     private var retry: ScheduledFuture<*>? = null
 
     /** 토큰이 없거나 오래됐으면 새로 받는다. 등록하지 못하면 간격을 늘려 다시 시도한다. */
-    fun check() = executor.execute(::run)
+    fun check() = executor.execute { prepare() }
 
     /** 앞서 실패해 기다리거나 멈춘 상태여도 바로 다시 시도한다. */
     fun retryNow() = executor.execute {
         auth.allowRegister()
-        run()
+        prepare()
     }
 
-    private fun run() {
+    private fun prepare() {
         retry?.cancel(false)
         retry = null
         auth.refreshIfNeeded()
         if (auth.ensureToken() != null) return
-        auth.registerDelayMs()?.let { retry = executor.schedule(::run, it, TimeUnit.MILLISECONDS) }
+        auth.registerDelayMs()?.let { retry = executor.schedule(Runnable { prepare() }, it, TimeUnit.MILLISECONDS) }
     }
 }
