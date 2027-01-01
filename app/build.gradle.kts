@@ -277,8 +277,6 @@ android {
         androidResources.noCompress += listOf("on-device-stt/encoder.onnx", "on-device-stt/decoder.onnx")
     }
 
-    // sherpa-onnx와 ONNX Runtime이 같은 버전(1.17.1)의 라이브러리를 함께 담고 있다.
-    packaging.jniLibs.pickFirsts += "**/libonnxruntime.so"
 
     signingConfigs {
         if (releaseKeystoreFile.isNotBlank()) {
@@ -354,8 +352,6 @@ dependencies {
 
     // sherpa-onnx TTS (Espeak)
     implementation(files("libs/sherpa-onnx-1.12.24.aar"))
-    // 음성 클론. 버전은 sherpa-onnx에 든 ONNX Runtime과 같아야 한다.
-    implementation(libs.onnxruntime.android)
     implementation(libs.webrtc.android)
 }
 

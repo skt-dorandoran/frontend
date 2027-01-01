@@ -299,7 +299,7 @@ RELEASE_KEY_ALIAS=tmate
 | Kotlin Coroutines | 1.11.0 | 비동기 처리 |
 | [WebRTC](https://github.com/webrtc-sdk/android) | 144.7559.15 | 통화, TTS 주입 |
 | sherpa-onnx | 1.12.24 | 기기 내 음성 합성, AI 보정 받아쓰기 |
-| ONNX Runtime | 1.17.1 | 음성 클론. sherpa-onnx에 든 버전과 같아야 함 |
+| ONNX Runtime | 1.17.1 | 음성 클론. sherpa-onnx에 든 라이브러리를 함께 씀. sherpa-onnx를 올리면 `app/src/main/cpp/onnxruntime`의 헤더도 맞춰야 함 |
 
 TTS는 `AudioBufferCallback`으로 녹음 버퍼에 섞습니다. 이 기능이 있는 버전만 쓸 수 있습니다. 커스텀 빌드(`webrtc-custom.aar`, `webrtc-patch`)는 되돌릴 때를 위해 남겨 두었고 앱에는 들어가지 않습니다.
 

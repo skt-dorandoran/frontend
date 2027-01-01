@@ -1,8 +1,5 @@
 package org.duckdns.dorandoran.callaiassistant.voiceclone
 
-import ai.onnxruntime.OnnxTensor
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
 import android.app.ActivityManager
 import android.content.Context
 import android.os.Debug
@@ -16,8 +13,6 @@ import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.FloatBuffer
-import java.nio.LongBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -58,9 +53,9 @@ object OnDeviceVoice {
     }
 
     private class Synthesizer(
-        val front: OrtSession,
-        val decoder: OrtSession,
-        val convert: OrtSession,
+        val front: OnnxModel,
+        val decoder: OnnxModel,
+        val convert: OnnxModel,
         val text: KoreanSpeechText,
         val symbols: Map<String, Long>,
         val sourceTone: FloatArray
@@ -114,7 +109,7 @@ object OnDeviceVoice {
     suspend fun extractTone(context: Context, recordings: List<File>): FloatArray? {
         if (!isSupported) return null
         val app = context.applicationContext
-        return onWorker(ENROLL_TIMEOUT_MS) { options ->
+        return onWorker(ENROLL_TIMEOUT_MS) { stop ->
             val started = SystemClock.elapsedRealtime()
             val audio = VoiceAudio.concat(
                 recordings.map { VoiceAudio.trim(VoiceAudio.decode(it, SAMPLE_RATE), SAMPLE_RATE) }
@@ -126,11 +121,7 @@ object OnDeviceVoice {
             session(app, TONE).use { session ->
                 repeat(parts) { i ->
                     val part = audio.copyOfRange(audio.size * i / parts, audio.size * (i + 1) / parts)
-                    OnnxTensor.createTensor(environment, FloatBuffer.wrap(part), longArrayOf(1, part.size.toLong())).use { wav ->
-                        session.run(mapOf("wav" to wav), options).use { result ->
-                            (result[0] as OnnxTensor).floatBuffer.toArray().forEachIndexed { k, v -> tone[k] += v / parts }
-                        }
-                    }
+                    session.run(stop, OnnxInput("wav", part, 1, part.size.toLong())).forEachIndexed { k, v -> tone[k] += v / parts }
                 }
             }
             tone.also {
@@ -156,12 +147,12 @@ object OnDeviceVoice {
         val speech = Speech(SystemClock.elapsedRealtime(), startLimitMs, play)
         val sentences = splitSentences(text)
         var done = 0
-        val finished = onWorker(startLimitMs, speech) { options ->
+        val finished = onWorker(startLimitMs, speech) { stop ->
             val models = load(app) ?: return@onWorker null
             speech.loadedAt = SystemClock.elapsedRealtime()
             for (sentence in sentences) {
                 if (speech.stopped) break
-                if (!speak(models, sentence, tone, options, speech, sentences.drop(done + 1))) return@onWorker false
+                if (!speak(models, sentence, tone, stop, speech, sentences.drop(done + 1))) return@onWorker false
                 done++
             }
             speech.playHeld(inSentence = false)
@@ -250,22 +241,17 @@ object OnDeviceVoice {
     private fun canSpeak() = isSupported && !broken && SystemClock.elapsedRealtime() >= retryAt
 
     /** 시간이 넘으면 추론을 멈추고 null을 돌려준다. [speech]를 들려주기 시작했으면 끝날 때까지 기다린다. */
-    private suspend fun <T : Any> onWorker(timeoutMs: Long, speech: Speech? = null, block: (OrtSession.RunOptions) -> T?): T? {
+    private suspend fun <T : Any> onWorker(timeoutMs: Long, speech: Speech? = null, block: (OnnxStop) -> T?): T? {
         val result = CompletableDeferred<T?>()
-        val options = OrtSession.RunOptions()
-        val lock = Any()
-        var closed = false
+        val stop = OnnxStop()
         worker.execute {
             try {
-                if (!result.isCancelled) result.complete(block(options))
+                if (!result.isCancelled) result.complete(block(stop))
             } catch (e: Throwable) {
                 Log.w(TAG, "failed: ${e.javaClass.simpleName}")
                 result.complete(null)
             } finally {
-                synchronized(lock) {
-                    closed = true
-                    options.close()
-                }
+                stop.close()
             }
         }
         try {
@@ -275,7 +261,7 @@ object OnDeviceVoice {
         } finally {
             if (!result.isCompleted) {
                 result.cancel()
-                synchronized(lock) { if (!closed) options.setTerminate(true) }
+                stop.stop()
             }
         }
     }
@@ -285,14 +271,14 @@ object OnDeviceVoice {
         models: Synthesizer,
         text: String,
         tone: FloatArray,
-        options: OrtSession.RunOptions,
+        stop: OnnxStop,
         speech: Speech,
         following: List<String> = emptyList()
     ): Boolean {
         val phonemes = models.text.phonemes(text).mapNotNull { models.symbols[it] }
         if (phonemes.isEmpty()) return true
         var at = SystemClock.elapsedRealtime()
-        val latent = front(models, phonemes, options)
+        val latent = front(models, phonemes, stop)
         speech.frontMs += SystemClock.elapsedRealtime() - at
 
         val frames = latent.size / LATENT_SIZE
@@ -302,9 +288,9 @@ object OnDeviceVoice {
         pieces.forEachIndexed { i, piece ->
             if (speech.stopped) return true
             at = SystemClock.elapsedRealtime()
-            if (piece.decodeFrames > 0) decode(models, latent, piece, options).copyInto(base, piece.have * HOP)
+            if (piece.decodeFrames > 0) decode(models, latent, piece, stop).copyInto(base, piece.have * HOP)
             val decoded = SystemClock.elapsedRealtime()
-            val audio = convert(models, base.copyOfRange(piece.convertFrom * HOP, piece.convertTo * HOP), tone, options)
+            val audio = convert(models, base.copyOfRange(piece.convertFrom * HOP, piece.convertTo * HOP), tone, stop)
             val converted = SystemClock.elapsedRealtime()
             speech.decodeMs += decoded - at
             speech.convertMs += converted - decoded
@@ -336,49 +322,41 @@ object OnDeviceVoice {
     }
 
     /** 글을 기본 음성의 잠재값으로 바꾼다. 소리의 길이는 여기서 정해진다. */
-    private fun front(models: Synthesizer, phonemes: List<Long>, options: OrtSession.RunOptions): FloatArray {
+    private fun front(models: Synthesizer, phonemes: List<Long>, stop: OnnxStop): FloatArray {
         val ids = interleave(listOf(0L) + phonemes + 0L)
         val tones = interleave(List(phonemes.size + 2) { KOREAN_TONE })
         val shape = longArrayOf(1, ids.size.toLong())
-        return tensors(
-            "x" to OnnxTensor.createTensor(environment, LongBuffer.wrap(ids), shape),
-            "tone" to OnnxTensor.createTensor(environment, LongBuffer.wrap(tones), shape),
-            "noise" to scalar(NOISE), "length" to scalar(1f), "noisew" to scalar(NOISE_W)
-        ) { run(models.front, it, options) }
+        return models.front.run(
+            stop, OnnxInput("x", ids, *shape), OnnxInput("tone", tones, *shape),
+            scalar("noise", NOISE), scalar("length", 1f), scalar("noisew", NOISE_W)
+        )
     }
 
     /** 잠재값에서 기본 음성을 만들어 [VoicePacer.Piece.have]부터 [VoicePacer.Piece.convertTo]까지 돌려준다. */
-    private fun decode(models: Synthesizer, latent: FloatArray, piece: VoicePacer.Piece, options: OrtSession.RunOptions): FloatArray {
+    private fun decode(models: Synthesizer, latent: FloatArray, piece: VoicePacer.Piece, stop: OnnxStop): FloatArray {
         val frames = latent.size / LATENT_SIZE
         val size = piece.decodeTo - piece.decodeFrom
         val part = FloatArray(LATENT_SIZE * size)
         repeat(LATENT_SIZE) { c -> latent.copyInto(part, c * size, c * frames + piece.decodeFrom, c * frames + piece.decodeTo) }
-        val wav = tensors(
-            "z" to OnnxTensor.createTensor(environment, FloatBuffer.wrap(part), longArrayOf(1, LATENT_SIZE.toLong(), size.toLong()))
-        ) { run(models.decoder, it, options) }
+        val wav = models.decoder.run(stop, OnnxInput("z", part, 1, LATENT_SIZE.toLong(), size.toLong()))
         check(wav.size == size * BASE_HOP)
         return VoiceAudio.resample(wav, BASE_SAMPLE_RATE, SAMPLE_RATE)
             .copyOfRange((piece.have - piece.decodeFrom) * HOP, (piece.convertTo - piece.decodeFrom) * HOP)
     }
 
-    private fun convert(models: Synthesizer, audio: FloatArray, tone: FloatArray, options: OrtSession.RunOptions): FloatArray {
-        val toneShape = longArrayOf(1, TONE_SIZE.toLong(), 1)
-        return tensors(
-            "wav" to OnnxTensor.createTensor(environment, FloatBuffer.wrap(audio), longArrayOf(1, audio.size.toLong())),
-            "src" to OnnxTensor.createTensor(environment, FloatBuffer.wrap(models.sourceTone), toneShape),
-            "tgt" to OnnxTensor.createTensor(environment, FloatBuffer.wrap(tone), toneShape),
-            "tau" to scalar(TAU)
-        ) { run(models.convert, it, options) }
+    private fun convert(models: Synthesizer, audio: FloatArray, tone: FloatArray, stop: OnnxStop): FloatArray {
+        val size = TONE_SIZE.toLong()
+        return models.convert.run(
+            stop, OnnxInput("wav", audio, 1, audio.size.toLong()), OnnxInput("src", models.sourceTone, 1, size, 1),
+            OnnxInput("tgt", tone, 1, size, 1), scalar("tau", TAU)
+        )
     }
-
-    private fun run(session: OrtSession, inputs: Map<String, OnnxTensor>, options: OrtSession.RunOptions): FloatArray =
-        session.run(inputs, options).use { (it[0] as OnnxTensor).floatBuffer.toArray() }
 
     /** 들려주지 않고 짧게 돌려 첫 실행이 느린 것을 미리 겪고, 만드는 속도를 잰다. */
     private fun warmUp(models: Synthesizer) {
-        OrtSession.RunOptions().use { options ->
+        OnnxStop().use { stop ->
             val speech = Speech(SystemClock.elapsedRealtime(), Long.MAX_VALUE / 2) { true }
-            speak(models, WARM_UP_TEXT, models.sourceTone, options, speech)
+            speak(models, WARM_UP_TEXT, models.sourceTone, stop, speech)
             Log.i(TAG, "warmed up: ${speech.summary()}")
         }
     }
@@ -394,7 +372,7 @@ object OnDeviceVoice {
             return null
         }
         val started = SystemClock.elapsedRealtime()
-        val opened = ArrayList<OrtSession>()
+        val opened = ArrayList<OnnxModel>()
         return try {
             val symbols = context.assets.open("$DIR/symbols.txt").bufferedReader().useLines { lines ->
                 lines.filter { it.isNotEmpty() }.associate { it.substringBefore('\t') to it.substringAfter('\t').toLong() }
@@ -415,8 +393,6 @@ object OnDeviceVoice {
             null
         }
     }
-
-    private val environment: OrtEnvironment by lazy { OrtEnvironment.getEnvironment() }
 
     /**
      * ONNX Runtime은 APK 안의 모델을 바로 읽지 못하므로 앱 전용 저장소에 풀어 둔다.
@@ -451,23 +427,10 @@ object OnDeviceVoice {
         worker.execute { deleteModelFiles(app) }
     }
 
-    private fun session(context: Context, name: String): OrtSession =
-        OrtSession.SessionOptions().use { options ->
-            options.setIntraOpNumThreads((Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4))
-            // 문장마다 길이가 달라 메모리를 잡아 두면 계속 늘어난다.
-            options.setCPUArenaAllocator(false)
-            options.setMemoryPatternOptimization(false)
-            environment.createSession(modelFile(context, name).path, options)
-        }
+    private fun session(context: Context, name: String) =
+        OnnxModel(modelFile(context, name).path, threads = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4))
 
-    private fun scalar(value: Float) = OnnxTensor.createTensor(environment, FloatBuffer.wrap(floatArrayOf(value)), longArrayOf(1))
-
-    private fun <T> tensors(vararg inputs: Pair<String, OnnxTensor>, run: (Map<String, OnnxTensor>) -> T): T =
-        try {
-            run(mapOf(*inputs))
-        } finally {
-            inputs.forEach { it.second.close() }
-        }
+    private fun scalar(name: String, value: Float) = OnnxInput(name, floatArrayOf(value), 1)
 
     /** 모델은 기호 사이마다 빈칸(0)을 넣어 학습했다. */
     private fun interleave(values: List<Long>) = LongArray(values.size * 2 + 1) { if (it % 2 == 1) values[it / 2] else 0L }
@@ -482,8 +445,6 @@ object OnDeviceVoice {
         val at = listOf(head.lastIndexOf(','), head.lastIndexOf(' ')).firstOrNull { it >= MAX_PART / 3 } ?: (MAX_PART - 1)
         return listOf(text.substring(0, at + 1)) + splitLong(text.substring(at + 1))
     }
-
-    private fun FloatBuffer.toArray() = FloatArray(remaining()).also { get(it) }
 
     internal fun ByteArray.toFloats(): FloatArray =
         ByteBuffer.wrap(this).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().let { buffer -> FloatArray(buffer.remaining()).also { buffer.get(it) } }
