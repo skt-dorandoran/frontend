@@ -59,11 +59,15 @@ def token(device):
 
 
 class Relay:
-    """앱과 시그널링 서버 사이의 TCP 중계. refuse면 연결을 끊고 거절하고, hold면 끊지 않고 전달만 멈춘다."""
+    """앱과 시그널링 서버 사이의 TCP 중계. refuse면 연결을 끊고 거절하고, hold면 끊지 않고 전달만 멈춘다.
+
+    freeze는 지금 있는 연결만 끊지 않고 죽인다. 보낸 것은 사라지고 새 연결은 정상이다.
+    """
 
     def __init__(self):
         self.mode = "pass"
         self.pairs = set()
+        self.frozen = set()
         self.opened = 0
 
     async def start(self):
@@ -74,6 +78,9 @@ class Relay:
         if mode == "refuse":
             for writer in list(self.pairs):
                 writer.transport.abort()
+
+    def freeze(self):
+        self.frozen |= self.pairs
 
     async def accept(self, reader, writer):
         if self.mode == "refuse":
@@ -88,12 +95,15 @@ class Relay:
                 while data := await source.read(65536):
                     while self.mode == "hold":
                         await asyncio.sleep(0.1)
+                    if target in self.frozen:
+                        continue
                     target.write(data)
                     await target.drain()
             except OSError:
                 pass
             finally:
                 self.pairs.discard(target)
+                self.frozen.discard(target)
                 target.close()
 
         await asyncio.gather(copy(reader, up_writer), copy(up_reader, writer))
@@ -111,9 +121,10 @@ class ChromePeer:
         self.ice = "new"
         self.events = []
         self.accept_calls = True
+        self.negotiate = True  # 거짓이면 전화를 걸고 받기만 하고 offer와 answer를 보내지 않는다.
         self.connected = asyncio.Event()
         self.ended = asyncio.Event()
-        self.subscribed = 0
+        self.ringing = None
 
     def note(self, text):
         self.events.append((round(time.time(), 2), text))
@@ -167,13 +178,14 @@ class ChromePeer:
 
     async def receive(self, message):
         kind = message["type"]
-        if kind == "incoming" and self.accept_calls:
-            self.role, self.call_id = "callee", message["callId"]
-            self.reset()
-            await self.page.evaluate("begin()")
-            await self.send(type="accept")
+        if kind == "incoming":
+            self.ringing = message["callId"]
+            if self.accept_calls:
+                await self.answer()
         elif message.get("callId") != self.call_id:
             return
+        elif not self.negotiate and kind in ("callee_joined", "offer", "answer", "ice"):
+            self.note(f"signaling <- {kind} (무시)")
         elif kind == "callee_joined":
             await asyncio.sleep(1)  # 앱이 PeerConnection을 만들 시간을 준다.
             await self.page.evaluate("offer(false)")
@@ -207,6 +219,12 @@ class ChromePeer:
             self.note("ice restart")
             await self.page.evaluate("offer(true)")
             await asyncio.sleep(4)
+
+    async def answer(self):
+        self.role, self.call_id = "callee", self.ringing
+        self.reset()
+        await self.page.evaluate("begin()")
+        await self.send(type="accept")
 
     async def ring(self):
         self.role, self.call_id = "caller", str(uuid.uuid4())
