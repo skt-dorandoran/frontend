@@ -877,24 +877,18 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     }
 
     /**
-     * 호출자: room 접속 후 offer 전송 (callee_joined 수신 시)
+     * 호출자: room 접속 후 offer 전송 (callee_joined 수신 시). 메인 스레드에서 부른다.
+     * 연결을 준비하는 동안 끊을 수 있도록 통화 상태는 돌아오기 전에 바꿔 둔다.
      */
     fun joinAsCaller(callId: String) {
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                hasEverConnected = false
-                hangupSent = false
-                callEndedInvoked = false
-                useListeningSocketForSignaling = false
-                // listening 소켓에서 callee_joined를 받을 수 있도록 연결
-                signalingManager?.onSignalingMessage = { text ->
-                    scope.launch(Dispatchers.Main.immediate) {
-                        handleSignalingMessage(text)
-                    }
-                }
-                doJoin(role = "caller", callId = callId.ifBlank { null })
+        useListeningSocketForSignaling = false
+        // listening 소켓에서 callee_joined를 받을 수 있도록 연결
+        signalingManager?.onSignalingMessage = { text ->
+            scope.launch(Dispatchers.Main.immediate) {
+                handleSignalingMessage(text)
             }
         }
+        callerJoin(callId)
     }
 
     /**
@@ -929,18 +923,19 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
         log("PeerConnection ready, waiting for offer...")
     }
 
-    private fun doJoin(role: String, callId: String? = null) {
+    private fun callerJoin(callId: String) {
         hangup(sendSignal = false)
         hasEverConnected = false
         hangupSent = false
+        callEndedInvoked = false
         receivedOffer = false
         offerSent = false
         pendingIceCandidates.clear()
         resetCallState()
         endNotice = null
-        if (role == "caller") ringback.prepare()
+        ringback.prepare()
         updateCallId(callId)
-        log("WS connecting ($role)...")
+        log("WS connecting (caller)...")
 
         if (NetworkUrlUtil.SIGNALING_URL.isBlank()) {
             log("SIGNALING_URL is not configured")
@@ -951,33 +946,26 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
             .url(NetworkUrlUtil.SIGNALING_URL)
             .build()
 
-        // 통화할 때마다 유효한 TURN 계정을 준비한다. 받지 못해도 통화는 그대로 시도한다.
-        ApiClient.iceServers.refreshIfNeeded()
-
         val session = callSession
-        webSocket = ApiClient.callSignaling.newWebSocket(request, CallSocketListener(session) { socket ->
-            _connectionState.value = WebRtcConnectionState.CONNECTED
-            setupPeerConnection()
-            // join + call/accept 순서로 전송 (서버가 callId로 매칭)
-            val joinMsg = JSONObject().apply {
-                put("type", "join")
-                put("roomId", WEBRTC_ROOM_ID)
-                if (callId != null) put("callId", callId)
-                put("role", role)
-            }
-            socket.send(joinMsg.toString())
-            when (role) {
-                "caller" -> {
-                    log("Join sent (caller), waiting for callee_joined...")
-                    scheduleCallIfFirst()
-                }
-                "callee" -> {
-                    // Do NOT send 'accept' from the join socket. The server requires
-                    // 'accept' to be sent from the existing listening (subscribe) socket.
-                    log("Joined as callee (join sent). Waiting for offer...")
-                }
-            }
-        })
+        scope.launch {
+            // 통화할 때마다 유효한 TURN 계정을 준비한다. 받지 못해도 통화는 그대로 시도한다.
+            withContext(Dispatchers.IO) { ApiClient.iceServers.refreshIfNeeded() }
+            // 준비하는 동안 끊었거나 새 전화를 걸었으면 연결하지 않는다.
+            if (session != callSession) return@launch
+            webSocket = ApiClient.callSignaling.newWebSocket(request, CallSocketListener(session) { socket ->
+                _connectionState.value = WebRtcConnectionState.CONNECTED
+                setupPeerConnection()
+                // join + call 순서로 전송 (서버가 callId로 매칭)
+                socket.send(JSONObject().apply {
+                    put("type", "join")
+                    put("roomId", WEBRTC_ROOM_ID)
+                    put("callId", callId)
+                    put("role", "caller")
+                }.toString())
+                log("Join sent (caller), waiting for callee_joined...")
+                scheduleCallIfFirst()
+            })
+        }
     }
 
     /** 통화 중 끊긴 발신 소켓을 다시 연결한다. */
@@ -1422,7 +1410,8 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
     fun hangup(sendSignal: Boolean = true) {
         ringback.stop()
         // 이미 hangup이 실행된 경우 중복 실행 방지
-        if (peerConnection == null && _connectionState.value == WebRtcConnectionState.DISCONNECTED) {
+        // 연결되기 전에 끊은 통화는 상대방의 벨이 울리고 있을 수 있으므로 아래에서 신호를 보낸다.
+        if (peerConnection == null && currentCallId == null && _connectionState.value == WebRtcConnectionState.DISCONNECTED) {
             log("Hangup already executed, skipping")
             return
         }
@@ -1438,7 +1427,7 @@ class WebRtcManager(private val context: Context, private val signalingManager: 
                     put("callId", effectiveCallId)
                 }
                 // 신호 누락을 막기 위해 listening/join 소켓 모두로 전송 시도
-                signalingManager?.sendSignalingMessage(json.toString())
+                signalingManager?.sendHangup(effectiveCallId)
                 webSocket?.send(json.toString())
                 // 서버가 수락을 받지 못했으면 수신자의 hangup을 무시하므로, 거절로도 알려 발신자의 벨을 멈춘다.
                 if (useListeningSocketForSignaling && !hasEverConnected) signalingManager?.sendReject(effectiveCallId)
