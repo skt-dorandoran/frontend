@@ -101,7 +101,6 @@ import org.duckdns.dorandoran.callaiassistant.ui.screens.IncomingCallScreen
 import org.duckdns.dorandoran.callaiassistant.ui.navigation.CallNavHost
 import org.duckdns.dorandoran.callaiassistant.webrtc.CallAudioManager
 import org.duckdns.dorandoran.callaiassistant.webrtc.CONNECT_FAILED_NOTICE
-import org.duckdns.dorandoran.callaiassistant.webrtc.RingbackToneHelper
 import org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcManager
 import org.duckdns.dorandoran.callaiassistant.ui.theme.CallaiassistantTheme
 import org.duckdns.dorandoran.callaiassistant.tts.TtsManager
@@ -710,7 +709,6 @@ private fun PhoneAppContent(
     val callSignalingManager = remember { (activity.applicationContext as CallApp).callSignalingManager }
     val webRtcManager = remember { WebRtcManager(activity.applicationContext, callSignalingManager) }
     val callAudioManager = remember { CallAudioManager(activity.applicationContext) }
-    val ringbackToneHelper = remember { RingbackToneHelper() }
     val coroutineScope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -795,7 +793,6 @@ private fun PhoneAppContent(
                 return@launch
             }
             callAudioManager.start()
-            ringbackToneHelper.start()
             webRtcManager.joinAsCaller(callId)
             showWebRtcCall = true
         }
@@ -843,9 +840,7 @@ private fun PhoneAppContent(
             phoneNumber = webrtcPhoneNumber,
             webRtcManager = webRtcManager,
             callAudioManager = callAudioManager,
-            ringbackToneHelper = ringbackToneHelper,
             onCallRejected = {
-                ringbackToneHelper.stop()
                 callAudioManager.stop()
                 webRtcManager.hangup()
                 callSignalingManager.clearIncoming()
@@ -858,7 +853,6 @@ private fun PhoneAppContent(
                 bannerLocked = true
             },
             onEndCall = {
-                ringbackToneHelper.stop()
                 callAudioManager.stop()
                 webRtcManager.hangup()
                 callSignalingManager.clearIncoming()
@@ -874,7 +868,6 @@ private fun PhoneAppContent(
             },
             onRemoteDisconnected = {
                 val notice = webRtcManager.endNotice
-                ringbackToneHelper.stop()
                 callAudioManager.stop()
                 webRtcManager.hangup()
                 callSignalingManager.clearIncoming()
@@ -1074,7 +1067,6 @@ private fun WebRtcCallContent(
     phoneNumber: String,
     webRtcManager: WebRtcManager,
     callAudioManager: CallAudioManager,
-    ringbackToneHelper: RingbackToneHelper,
     onCallRejected: () -> Unit,
     onEndCall: () -> Unit,
     onRemoteDisconnected: () -> Unit,
@@ -1106,15 +1098,6 @@ private fun WebRtcCallContent(
         webRtcManager.onCallRejected = {
             stopIntroTts()
             onCallRejected()
-        }
-    }
-
-    LaunchedEffect(connectionState) {
-        when (connectionState) {
-            org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcConnectionState.IN_CALL,
-            org.duckdns.dorandoran.callaiassistant.webrtc.WebRtcConnectionState.DISCONNECTED ->
-                ringbackToneHelper.stop()
-            else -> {}
         }
     }
 
